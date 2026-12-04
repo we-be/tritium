@@ -698,3 +698,12 @@ func TestScanMatchTrailingBackslash(t *testing.T) {
 	}
 	t.Fatalf("SCAN MATCH %s did not return the key", key)
 }
+
+// TestScanDanglingOption: an option with no value after it is a syntax error
+// in Redis and Valkey, not a word to skip.
+func TestScanDanglingOption(t *testing.T) {
+	s := startNode(t, config.Config{})
+	c := dial(t, s)
+	c.wantErr("ERR syntax error", "SCAN", "0", "MATCH")
+	c.wantErr("ERR syntax error", "SCAN", "0", "MATCH", "*", "COUNT")
+}

@@ -21,7 +21,10 @@ func (s *Store) scan(b []byte, args []string) []byte {
 		return resp.AppendError(b, "ERR invalid cursor")
 	}
 	pattern, typ, count := "", "", 10
-	for i := 2; i+1 < len(args); i += 2 {
+	for i := 2; i < len(args); i += 2 {
+		if i+1 == len(args) { // an option with no value is refused, not skipped, as in Redis
+			return resp.AppendError(b, "ERR syntax error")
+		}
 		switch strings.ToUpper(args[i]) {
 		case "MATCH":
 			pattern = args[i+1]
