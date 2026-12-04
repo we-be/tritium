@@ -673,3 +673,28 @@ func TestShortVersion(t *testing.T) {
 		}
 	}
 }
+
+// TestScanMatchTrailingBackslash: a pattern that ends in a backslash matches a
+// literal backslash there, as in Redis and Valkey.
+func TestScanMatchTrailingBackslash(t *testing.T) {
+	s := startNode(t, config.Config{})
+	c := dial(t, s)
+	key := `scan:bs:k\`
+	c.want("OK", "SET", key, "v", "EX", "60")
+	for cursor := "0"; ; {
+		v, err := c.do("SCAN", cursor, "MATCH", key, "COUNT", "1000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := v.([]any)
+		for _, k := range page[1].([]any) {
+			if string(k.([]byte)) == key {
+				return
+			}
+		}
+		if cursor = string(page[0].([]byte)); cursor == "0" {
+			break
+		}
+	}
+	t.Fatalf("SCAN MATCH %s did not return the key", key)
+}

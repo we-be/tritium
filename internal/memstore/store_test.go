@@ -132,6 +132,7 @@ func TestMatch(t *testing.T) {
 		{"[^a-c]x", "bx", false}, {"\\*", "*", true}, {"\\*", "a", false}, {"a*b*c", "aXXbYYc", true}, {"a*b*c", "aXXbYY", false},
 		{"*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b", strings.Repeat("a", 200), false}, // exponential in a recursive matcher
 		{"k:*:[0-9]", "k:x/y:7", true}, {"k:*", "", false}, {"", "", true},
+		{`k\`, `k\`, true}, {`*\`, `ab\`, true}, {`k\`, "k", false}, {`k\`, "kx", false}, // a trailing \ is a literal \
 	} {
 		start := time.Now()
 		if got := match(tc.p, tc.s); got != tc.want {

@@ -96,6 +96,11 @@ func match(p, s string) bool {
 					si++
 					continue
 				}
+				if pi+1 == len(p) && s[si] == '\\' { // a \ that ends the pattern is itself, as in Redis
+					pi++
+					si++
+					continue
+				}
 			default:
 				if p[pi] == s[si] {
 					pi++
