@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 
@@ -240,7 +241,7 @@ func (s *session) zadd(args []string) []byte {
 		return resp.AppendError(nil, "ERR syntax error")
 	}
 	for i := 1; i < len(args); i += 2 {
-		if _, err := strconv.ParseFloat(args[i], 64); err != nil {
+		if f, err := strconv.ParseFloat(args[i], 64); err != nil || math.IsNaN(f) { // NaN has no place in an order
 			return resp.AppendError(nil, "ERR value is not a valid float")
 		}
 	}

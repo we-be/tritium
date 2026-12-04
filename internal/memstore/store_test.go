@@ -251,3 +251,21 @@ func TestPanicCostsItsConnection(t *testing.T) {
 		t.Fatalf("the store stopped answering: %v", v)
 	}
 }
+
+// TestZAddRefusesNaN: NaN passes every range test and has no sort order, so
+// the store refuses it as a score and as a bound; the infinities stay valid.
+func TestZAddRefusesNaN(t *testing.T) {
+	s := New(Options{})
+	defer s.Close()
+	for _, nan := range []string{"nan", "NaN", "-nan"} {
+		if v := do(t, s, "ZADD", "z", nan, "a"); !strings.HasSuffix(fmt.Sprint(v), "ERR value is not a valid float") {
+			t.Errorf("ZADD z %s a: %v", nan, v)
+		}
+		if v := do(t, s, "ZRANGEBYSCORE", "z", nan, "+inf"); !strings.HasSuffix(fmt.Sprint(v), "ERR min or max is not a float") {
+			t.Errorf("ZRANGEBYSCORE z %s +inf: %v", nan, v)
+		}
+	}
+	if v := do(t, s, "ZADD", "z", "+inf", "a", "-inf", "b", "inf", "c"); fmt.Sprint(v) != "3" {
+		t.Errorf("ZADD with infinite scores: %v", v)
+	}
+}

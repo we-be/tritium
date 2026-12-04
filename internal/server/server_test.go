@@ -707,3 +707,13 @@ func TestScanDanglingOption(t *testing.T) {
 	c.wantErr("ERR syntax error", "SCAN", "0", "MATCH")
 	c.wantErr("ERR syntax error", "SCAN", "0", "MATCH", "*", "COUNT")
 }
+
+// TestZAddNaN: a score of nan is refused by Redis and Valkey, since no order
+// can hold it.
+func TestZAddNaN(t *testing.T) {
+	s := startNode(t, config.Config{})
+	c := dial(t, s)
+	c.wantErr("ERR", "ZADD", "zadd:nan", "nan", "a")
+	c.wantErr("ERR", "ZRANGEBYSCORE", "zadd:nan", "nan", "+inf")
+	c.want(int64(2), "ZADD", "zadd:nan", "+inf", "a", "-inf", "b")
+}

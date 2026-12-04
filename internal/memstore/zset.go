@@ -1,6 +1,7 @@
 package memstore
 
 import (
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -28,7 +29,7 @@ func (s *Store) zadd(b []byte, args []string) []byte {
 	var need int64
 	for i := 2; i < len(args); i += 2 {
 		score, err := strconv.ParseFloat(args[i], 64)
-		if err != nil {
+		if err != nil || math.IsNaN(score) { // NaN fails every range test and has no sort order, so Redis refuses it
 			return resp.AppendError(b, "ERR value is not a valid float")
 		}
 		scores = append(scores, score)
@@ -235,7 +236,8 @@ func sortMembers(e *entry, members []string) {
 	})
 }
 
-// parseBound reads a ZRANGEBYSCORE bound: a float, -inf, +inf, or "(" for exclusive.
+// parseBound reads a ZRANGEBYSCORE bound: a float, -inf, +inf, or "(" for
+// exclusive. NaN is refused, as in Redis: no score is above or below it.
 func parseBound(s string) (float64, bool, error) {
 	exclusive := strings.HasPrefix(s, "(")
 	s = strings.TrimPrefix(s, "(")
@@ -246,5 +248,10 @@ func parseBound(s string) (float64, bool, error) {
 		return math.Inf(1), exclusive, nil
 	}
 	f, err := strconv.ParseFloat(s, 64)
+	if err == nil && math.IsNaN(f) {
+		err = errNaN
+	}
 	return f, exclusive, err
 }
+
+var errNaN = errors.New("NaN is not a score")
