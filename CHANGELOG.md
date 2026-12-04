@@ -94,6 +94,14 @@ Dates are tag dates. `gh release list --repo we-be/tritium` is the authoritative
   which keeps no stamps, an older value it still held stayed until the key's next write
   (#2). A detached peer's backlog now keeps noting writes until it spills at 10 000 keys,
   past which its return is a full overwriting copy. Roll it.
+- **v0.18.11** (2026-12-04) — **One command can no longer end a node.** `ZRANGEBYSCORE …
+  LIMIT -1 n` sliced with the negative offset inside the embedded store, whose goroutines
+  sit outside the session's recover, so any signed-in client could take the process down.
+  A negative offset is now an empty page, and a store connection recovers a panic so a
+  command's bug costs that connection only. Also three Redis/Valkey answers the store got
+  wrong: a SCAN MATCH pattern ending in `\` matches a literal `\` (#3), an option with no
+  value is `ERR syntax error` (#4), and NaN is refused as a ZADD score or a range bound
+  (#5). Roll it.
 
 ## v0.17.x — ownership weights and forwarding (2026-09-08)
 
