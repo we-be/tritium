@@ -80,15 +80,21 @@ func (s *Store) zrangebyscore(b []byte, args []string) []byte {
 			if i+2 >= len(args) {
 				return resp.AppendError(b, "ERR syntax error")
 			}
-			offset, _ = strconv.Atoi(args[i+1])
-			count, _ = strconv.Atoi(args[i+2])
+			offset, err1 = strconv.Atoi(args[i+1])
+			count, err2 = strconv.Atoi(args[i+2])
+			if err1 != nil || err2 != nil {
+				return resp.AppendError(b, "ERR value is not an integer or out of range")
+			}
 			i += 2
 		default:
 			return resp.AppendError(b, "ERR syntax error")
 		}
 	}
 	members := s.zrange(args[1], lo, loEx, hi, hiEx)
-	members = members[min(offset, len(members)):]
+	if offset < 0 || offset > len(members) { // a negative offset walks off the end, as in Redis: nothing
+		offset = len(members)
+	}
+	members = members[offset:]
 	if count >= 0 && count < len(members) {
 		members = members[:count]
 	}

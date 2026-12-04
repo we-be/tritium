@@ -136,6 +136,11 @@ func TestCommands(t *testing.T) {
 	if v, err := c.do("ZRANGEBYSCORE", "cmd:z", "(1", "+inf", "WITHSCORES", "LIMIT", "0", "10"); err != nil || !reflect.DeepEqual(v, []any{[]byte("b"), []byte("3")}) {
 		t.Fatalf("ZRANGEBYSCORE: %#v, %v", v, err)
 	}
+	// A negative LIMIT offset is an empty page; in the store it once indexed a slice and took the node down.
+	if v, err := c.do("ZRANGEBYSCORE", "cmd:z", "-inf", "+inf", "LIMIT", "-1", "10"); err != nil || !reflect.DeepEqual(v, []any{}) {
+		t.Fatalf("ZRANGEBYSCORE with a negative offset: %#v, %v", v, err)
+	}
+	c.wantErr("ERR", "ZRANGEBYSCORE", "cmd:z", "-inf", "+inf", "LIMIT", "x", "10")
 	if ttl, err := c.do("TTL", "cmd:z"); err != nil || ttl.(int64) <= 0 {
 		t.Fatalf("sorted set did not get a TTL: %v, %v", ttl, err)
 	}

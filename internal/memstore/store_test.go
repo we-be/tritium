@@ -224,3 +224,29 @@ func TestArity(t *testing.T) {
 		t.Fatalf("NOPE: %v", err)
 	}
 }
+
+// TestPanicCostsItsConnection: a command that panics ends its own connection
+// and the store keeps answering, since in a node it shares the process.
+func TestPanicCostsItsConnection(t *testing.T) {
+	commands["BOOM"] = command{0, 0, func(*Store, []byte, []string) []byte { panic("boom") }}
+	defer delete(commands, "BOOM")
+	s := New(Options{})
+	defer s.Close()
+	ln := Listen()
+	defer ln.Close()
+	go s.Serve(ln)
+	c, err := ln.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Write([]byte("*1\r\n$4\r\nBOOM\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Read(make([]byte, 1)); err == nil {
+		t.Fatal("the connection outlived its command's panic")
+	}
+	if v := do(t, s, "PING"); fmt.Sprint(v) != "PONG" {
+		t.Fatalf("the store stopped answering: %v", v)
+	}
+}

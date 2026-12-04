@@ -7,6 +7,7 @@ package memstore
 
 import (
 	"hash/maphash"
+	"log/slog"
 	"net"
 	"runtime/debug"
 	"strconv"
@@ -88,6 +89,11 @@ func (s *Store) Serve(ln net.Listener) {
 // ServeConn answers one connection's commands in order until it closes.
 func (s *Store) ServeConn(c net.Conn) {
 	defer c.Close()
+	defer func() { // in a node the store shares the process: a command's bug costs its connection, not the node
+		if p := recover(); p != nil {
+			slog.Error("store connection panicked", "panic", p, "stack", string(debug.Stack()))
+		}
+	}()
 	r := resp.NewReader(c)
 	var out []byte
 	for {
