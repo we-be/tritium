@@ -717,3 +717,21 @@ func TestZAddNaN(t *testing.T) {
 	c.wantErr("ERR", "ZRANGEBYSCORE", "zadd:nan", "nan", "+inf")
 	c.want(int64(2), "ZADD", "zadd:nan", "+inf", "a", "-inf", "b")
 }
+
+// TestSetExpiryOptions: EX and PX are alternatives, so SET refuses the two
+// together in either order, as Redis and Valkey do; the same one twice is
+// accepted and the last value wins, as is NX twice (#6).
+func TestSetExpiryOptions(t *testing.T) {
+	s := startNode(t, config.Config{})
+	c := dial(t, s)
+	c.wantErr("ERR syntax error", "SET", "setopt:a", "v", "EX", "60", "PX", "60000")
+	c.wantErr("ERR syntax error", "SET", "setopt:a", "v", "px", "60000", "ex", "60")
+	c.wantErr("ERR syntax error", "SET", "setopt:a", "v", "EX", "nope", "PX", "5")
+	c.want(nil, "GET", "setopt:a")
+	c.want("OK", "SET", "setopt:c", "v", "EX", "60", "EX", "5")
+	if ttl, err := c.do("TTL", "setopt:c"); err != nil || ttl.(int64) <= 0 || ttl.(int64) > 5 {
+		t.Fatalf("TTL setopt:c = %v, %v; want the last EX, 5", ttl, err)
+	}
+	c.want("OK", "SET", "setopt:d", "v", "NX", "NX")
+	c.wantErr("ERR invalid expire time", "SET", "setopt:e", "v", "EX", "0")
+}

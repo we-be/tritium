@@ -78,26 +78,33 @@ func (s *session) set(args []string) []byte {
 	key, value := args[0], args[1]
 	ttl := DefaultTTL
 	nx := false
+	// unit is the expiry option seen, EX or PX, and expire its last value. One
+	// may repeat (the last wins); mixing the two is a syntax error, and the
+	// value is read once every option has parsed, as Redis and Valkey do.
+	unit, expire := "", ""
 	for i := 2; i < len(args); i++ {
 		switch opt := strings.ToUpper(args[i]); opt {
 		case "NX":
 			nx = true
 		case "EX", "PX":
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || (unit != "" && unit != opt) {
 				return resp.AppendError(nil, "ERR syntax error")
 			}
-			n, err := strconv.Atoi(args[i+1])
-			if err != nil || n <= 0 {
-				return resp.AppendError(nil, "ERR invalid expire time in 'set' command")
-			}
-			if opt == "PX" {
-				n = (n + 999) / 1000
-			}
-			ttl = n
+			unit, expire = opt, args[i+1]
 			i++
 		default:
 			return resp.AppendError(nil, "ERR syntax error")
 		}
+	}
+	if unit != "" {
+		n, err := strconv.Atoi(expire)
+		if err != nil || n <= 0 {
+			return resp.AppendError(nil, "ERR invalid expire time in 'set' command")
+		}
+		if unit == "PX" {
+			n = (n + 999) / 1000
+		}
+		ttl = n
 	}
 	ttl = s.userTTL(ttl)
 	if !nx {
