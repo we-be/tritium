@@ -300,6 +300,7 @@ func (s *session) isPeer() bool {
 // and switches the connection to RESP3 when asked.
 func (s *session) hello(args []string) []byte {
 	proto := s.proto
+	name, setName := "", false
 	if len(args) > 0 {
 		switch args[0] {
 		case "2", "3":
@@ -321,6 +322,7 @@ func (s *session) hello(args []string) []byte {
 				if i+1 >= len(args) {
 					return resp.AppendError(nil, "ERR Syntax error in HELLO option 'SETNAME'")
 				}
+				name, setName = args[i+1], true
 				i++
 			default:
 				return resp.AppendError(nil, "ERR Syntax error in HELLO option '"+args[i]+"'")
@@ -329,6 +331,16 @@ func (s *session) hello(args []string) []byte {
 	}
 	if s.who == nil {
 		return replyNoAuth
+	}
+	// As in Redis, the name is set only once the connection is
+	// authenticated, and a bad name fails the whole HELLO.
+	if setName {
+		if !validClientName(name) {
+			return replyBadClientName
+		}
+		s.mu.Lock()
+		s.name = name
+		s.mu.Unlock()
 	}
 	s.proto = proto
 	var b []byte
@@ -363,6 +375,14 @@ func (s *session) echo(args []string) []byte {
 	return resp.AppendBulkString(nil, args[0])
 }
 
+var replyBadClientName = resp.AppendError(nil, "ERR Client names cannot contain spaces, newlines or special characters.")
+
+// validClientName reports whether CLIENT SETNAME and HELLO's SETNAME
+// option accept name.
+func validClientName(name string) bool {
+	return name != "" && !strings.ContainsAny(name, " \t\r\n")
+}
+
 // client handles CLIENT: SETNAME and GETNAME so a connection can say what
 // it is — worker, bridge, CLI — and LIST so a node can say who is
 // connected. LIST is for the node's own identity and peers; a user with
@@ -370,8 +390,8 @@ func (s *session) echo(args []string) []byte {
 func (s *session) client(args []string) []byte {
 	switch strings.ToUpper(args[0]) {
 	case "SETNAME":
-		if len(args) != 2 || args[1] == "" || strings.ContainsAny(args[1], " \t\r\n") {
-			return resp.AppendError(nil, "ERR Client names cannot contain spaces, newlines or special characters.")
+		if len(args) != 2 || !validClientName(args[1]) {
+			return replyBadClientName
 		}
 		s.mu.Lock()
 		s.name = args[1]

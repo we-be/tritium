@@ -158,6 +158,23 @@ func TestClientList(t *testing.T) {
 	}
 }
 
+// HELLO's SETNAME option names the connection as CLIENT SETNAME does, and
+// a name CLIENT SETNAME refuses fails the HELLO, leaving the name as it was.
+func TestHelloSetname(t *testing.T) {
+	s := startNode(t, config.Config{})
+	c := dial(t, s)
+	if _, err := c.do("HELLO", "2", "SETNAME", "hello-name"); err != nil {
+		t.Fatalf("HELLO 2 SETNAME hello-name: %v", err)
+	}
+	c.want("hello-name", "CLIENT", "GETNAME")
+	c.wantErr("ERR Client names", "HELLO", "2", "SETNAME", "two words")
+	c.want("hello-name", "CLIENT", "GETNAME")
+	if _, err := c.do("HELLO", "2"); err != nil {
+		t.Fatalf("HELLO 2: %v", err)
+	}
+	c.want("hello-name", "CLIENT", "GETNAME") // HELLO without SETNAME keeps it
+}
+
 func strconvU(n uint64) string { return strconv.FormatUint(n, 10) }
 
 // A node with no password refuses to listen anywhere but loopback unless told to.

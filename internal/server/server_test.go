@@ -188,9 +188,11 @@ func TestAuth(t *testing.T) {
 	h := dial(t, s)
 	h.wantErr("NOPROTO", "HELLO", "4")
 	h.wantErr("NOAUTH", "HELLO", "2")
+	h.wantErr("NOAUTH", "HELLO", "2", "SETNAME", "early")
 	if v, err := h.do("HELLO", "2", "AUTH", "default", "s3cret", "SETNAME", "x"); err != nil || len(v.([]any)) != 12 {
 		t.Fatalf("HELLO with AUTH: %v, %v", v, err)
 	}
+	h.want("x", "CLIENT", "GETNAME")
 	h.want("PONG", "PING")
 }
 
