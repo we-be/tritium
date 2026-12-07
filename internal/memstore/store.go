@@ -242,6 +242,13 @@ func (s *Store) isZSet(k string) bool {
 	return e != nil && e.zset != nil
 }
 
+// isString reports whether k holds a string: what the sorted-set commands
+// refuse with WRONGTYPE, as Redis does, rather than read as an empty set.
+func (s *Store) isString(k string) bool {
+	e := s.live(k)
+	return e != nil && e.zset == nil
+}
+
 func wrongType(b []byte) []byte {
 	return resp.AppendError(b, "WRONGTYPE Operation against a key holding the wrong kind of value")
 }

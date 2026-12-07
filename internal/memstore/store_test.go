@@ -210,6 +210,29 @@ func TestGetWrongType(t *testing.T) {
 	}
 }
 
+// TestZSetOnString: every sorted-set command refuses a string with WRONGTYPE
+// and leaves it be; ZREMRANGEBYSCORE and ZREMRANGEBYRANK once deleted it.
+func TestZSetOnString(t *testing.T) {
+	s := New(Options{})
+	defer s.Close()
+	do(t, s, "SET", "k", "v")
+	for _, args := range [][]string{
+		{"ZADD", "k", "1", "m"}, {"ZCARD", "k"}, {"ZREM", "k", "m"},
+		{"ZRANGEBYSCORE", "k", "-inf", "+inf"}, {"ZREMRANGEBYSCORE", "k", "0", "1"},
+		{"ZREMRANGEBYRANK", "k", "0", "-1"},
+	} {
+		if err, ok := do(t, s, args...).(error); !ok || !strings.Contains(err.Error(), "WRONGTYPE") {
+			t.Fatalf("%v: %v", args, do(t, s, args...))
+		}
+	}
+	if v, _ := do(t, s, "GET", "k").([]byte); string(v) != "v" {
+		t.Fatalf("the string is gone: %q", v)
+	}
+	if n := do(t, s, "ZREMRANGEBYRANK", "missing", "0", "-1"); n != int64(0) {
+		t.Fatalf("ZREMRANGEBYRANK on a missing key: %v", n)
+	}
+}
+
 // The table refuses a command with the wrong number of arguments before its
 // handler runs, and says which command, as a real server does.
 func TestArity(t *testing.T) {

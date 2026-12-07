@@ -100,6 +100,25 @@ func (c raw) wantErr(prefix string, args ...string) {
 	}
 }
 
+// The sorted-set commands refuse a string key with WRONGTYPE, as Valkey does:
+// they once read it as an empty set, and ZREMRANGEBYSCORE then deleted it (#12).
+func TestZSetWrongType(t *testing.T) {
+	c := dial(t, startNode(t, config.Config{}))
+	c.want("OK", "SET", "zwt:str", "v", "EX", "100")
+	for _, cmd := range [][]string{
+		{"ZADD", "zwt:str", "1", "m"},
+		{"ZCARD", "zwt:str"},
+		{"ZREM", "zwt:str", "m"},
+		{"ZRANGEBYSCORE", "zwt:str", "-inf", "+inf"},
+		{"ZREMRANGEBYSCORE", "zwt:str", "0", "1"},
+	} {
+		c.wantErr("WRONGTYPE", cmd...)
+	}
+	c.want("v", "GET", "zwt:str")
+	c.want(int64(0), "ZCARD", "zwt:missing")
+	c.want(int64(0), "ZREM", "zwt:missing", "m")
+}
+
 func TestCommands(t *testing.T) {
 	s := startNode(t, config.Config{})
 	c := dial(t, s)

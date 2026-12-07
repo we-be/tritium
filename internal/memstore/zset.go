@@ -72,6 +72,9 @@ func (s *Store) zrangebyscore(b []byte, args []string) []byte {
 	if err1 != nil || err2 != nil {
 		return resp.AppendError(b, "ERR min or max is not a float")
 	}
+	if s.isString(args[1]) {
+		return wrongType(b)
+	}
 	withScores, offset, count := false, 0, -1
 	for i := 4; i < len(args); i++ {
 		switch strings.ToUpper(args[i]) {
@@ -115,6 +118,9 @@ func (s *Store) zrangebyscore(b []byte, args []string) []byte {
 }
 
 func (s *Store) zrem(b []byte, args []string) []byte {
+	if s.isString(args[1]) {
+		return wrongType(b)
+	}
 	var n int64
 	if e := s.live(args[1]); e != nil && e.zset != nil {
 		for _, m := range args[2:] {
@@ -133,6 +139,9 @@ func (s *Store) zremrangebyscore(b []byte, args []string) []byte {
 	hi, hiEx, err2 := parseBound(args[3])
 	if err1 != nil || err2 != nil {
 		return resp.AppendError(b, "ERR min or max is not a float")
+	}
+	if s.isString(args[1]) { // a string's zset is empty, so dropEmpty would delete it
+		return wrongType(b)
 	}
 	members := s.zrange(args[1], lo, loEx, hi, hiEx)
 	if e := s.live(args[1]); e != nil {
@@ -153,8 +162,11 @@ func (s *Store) zremrangebyrank(b []byte, args []string) []byte {
 		return resp.AppendError(b, "ERR value is not an integer or out of range")
 	}
 	e := s.live(args[1])
-	if e == nil || e.zset == nil {
+	if e == nil {
 		return resp.AppendInt(b, 0)
+	}
+	if e.zset == nil {
+		return wrongType(b)
 	}
 	members := sorted(e)
 	n := len(members)
@@ -177,10 +189,14 @@ func (s *Store) zremrangebyrank(b []byte, args []string) []byte {
 }
 
 func (s *Store) zcard(b []byte, args []string) []byte {
-	if e := s.live(args[1]); e != nil && e.zset != nil {
-		return resp.AppendInt(b, int64(len(e.zset)))
+	e := s.live(args[1])
+	if e == nil {
+		return resp.AppendInt(b, 0)
 	}
-	return resp.AppendInt(b, 0)
+	if e.zset == nil {
+		return wrongType(b)
+	}
+	return resp.AppendInt(b, int64(len(e.zset)))
 }
 
 func (s *Store) zdel(e *entry, m string) {
