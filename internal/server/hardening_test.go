@@ -381,10 +381,10 @@ func TestScopedPeerIsSentOnlyItsKeys(t *testing.T) {
 		return hasEvent(t, owner, node.cluster.local.ID, "resync", guestAddr)
 	})
 
-	if err := node.store.Set("pub:k", []byte("v"), 60); err != nil {
+	if err := node.store.Set("pub:k", []byte("v"), 60_000); err != nil {
 		t.Fatal(err)
 	}
-	if err := node.store.Set("fleet:k", []byte("v"), 60); err != nil {
+	if err := node.store.Set("fleet:k", []byte("v"), 60_000); err != nil {
 		t.Fatal(err)
 	}
 	gc := dial(t, guest)

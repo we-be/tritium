@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/we-be/tritium/internal/replica"
 	"github.com/we-be/tritium/internal/resp"
 	"github.com/we-be/tritium/pkg/storage"
 )
@@ -76,7 +77,7 @@ func init() {
 // without an expiry gets DefaultTTL; XX, KEEPTTL and GET are not supported.
 func (s *session) set(args []string) []byte {
 	key, value := args[0], args[1]
-	ttl := DefaultTTL
+	ttl := int64(DefaultTTL) * 1000 // milliseconds
 	nx := false
 	// unit is the expiry option seen, EX or PX, and expire its last value. One
 	// may repeat (the last wins); mixing the two is a syntax error, and the
@@ -97,21 +98,21 @@ func (s *session) set(args []string) []byte {
 		}
 	}
 	if unit != "" {
-		n, bad := expiryArg(expire, "set")
-		if bad != nil {
+		perUnit := int64(1000)
+		if unit == "PX" { // kept in milliseconds: rounded up to seconds, a PX 100 key lived a second (#10)
+			perUnit = 1
+		}
+		var bad []byte
+		if ttl, bad = expiryArg(expire, "set", perUnit); bad != nil {
 			return bad
 		}
-		if unit == "PX" {
-			n = (n + 999) / 1000
-		}
-		ttl = n
 	}
 	ttl = s.userTTL(ttl)
 	if !nx {
 		return s.write(key, value, ttl)
 	}
 	// NX is decided by the primary; replicas only hear about it if it won.
-	q, rep := s.stampedPair([]string{"SET", key, value, "EX", strconv.Itoa(ttl), "NX"}, []string{"SETEX", key, strconv.Itoa(ttl), value})
+	q, rep := s.stampedPair(append([]string{"SET", key, value}, append(replica.Expiry(ttl), "NX")...), replica.SetCommand(key, value, ttl))
 	v, err := s.w().Query(q...)
 	if err != nil {
 		return errMsg(err)
@@ -140,37 +141,39 @@ func (s *session) stampedPair(local, remote []string) ([]string, []string) {
 }
 
 func (s *session) setex(args []string) []byte {
-	ttl, bad := expiryArg(args[1], "setex")
+	ttl, bad := expiryArg(args[1], "setex", 1000)
 	if bad != nil {
 		return bad
 	}
 	return s.write(args[0], args[2], s.userTTL(ttl))
 }
 
-// expiryArg reads an expiry as Valkey does: a word, or a number past an
-// int64, is not an integer; 0 and below are an invalid expire time.
-func expiryArg(arg, cmd string) (int, []byte) {
-	n, err := strconv.Atoi(arg)
+// expiryArg reads an expiry in milliseconds, given perUnit of them to the
+// argument's unit, as Valkey does: a word, or a number past an int64, is not
+// an integer; 0 and below, or more milliseconds than an int64 holds, are an
+// invalid expire time.
+func expiryArg(arg, cmd string, perUnit int64) (int64, []byte) {
+	n, err := strconv.ParseInt(arg, 10, 64)
 	if err != nil {
 		return 0, resp.AppendError(nil, "ERR value is not an integer or out of range")
 	}
-	if n <= 0 {
+	if n <= 0 || n > math.MaxInt64/perUnit {
 		return 0, resp.AppendError(nil, "ERR invalid expire time in '"+cmd+"' command")
 	}
-	return n, nil
+	return n * perUnit, nil
 }
 
-// userTTL caps what a user with prefix rights may ask for: with eviction
-// ordered by expiry, a key living for years would outlast everyone else's
-// in the store and push theirs out first.
-func (s *session) userTTL(ttl int) int {
-	if s.who.limited() && ttl > DefaultTTL {
-		return DefaultTTL
+// userTTL caps what a user with prefix rights may ask for, in milliseconds:
+// with eviction ordered by expiry, a key living for years would outlast
+// everyone else's in the store and push theirs out first.
+func (s *session) userTTL(ms int64) int64 {
+	if s.who.limited() && ms > DefaultTTL*1000 {
+		return DefaultTTL * 1000
 	}
-	return ttl
+	return ms
 }
 
-func (s *session) write(key, value string, ttl int) []byte {
+func (s *session) write(key, value string, ttl int64) []byte {
 	if err := s.w().Set(key, []byte(value), ttl); err != nil {
 		return errMsg(err)
 	}
@@ -297,11 +300,11 @@ func (s *session) mutate(args []string) []byte {
 // expire handles EXPIRE key seconds [NX|XX|GT|LT]. Seconds must be
 // positive: keys are removed with DEL, not by expiring them into the past.
 func (s *session) expire(args []string) []byte {
-	n, bad := expiryArg(args[1], "expire")
+	ms, bad := expiryArg(args[1], "expire", 1000)
 	if bad != nil {
 		return bad
 	}
-	args[1] = strconv.Itoa(s.userTTL(n))
+	args[1] = strconv.FormatInt(s.userTTL(ms)/1000, 10)
 	if len(args) == 3 {
 		switch strings.ToUpper(args[2]) {
 		case "NX", "XX", "GT", "LT":

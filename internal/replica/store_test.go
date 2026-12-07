@@ -36,7 +36,7 @@ func TestStoreCommands(t *testing.T) {
 	}
 	defer s.Close()
 
-	if err := s.Set("storage:k", []byte("v"), 60); err != nil {
+	if err := s.Set("storage:k", []byte("v"), 60_000); err != nil {
 		t.Fatal(err)
 	}
 	if v, err := s.Get("storage:k"); err != nil || string(v) != "v" {
@@ -46,7 +46,7 @@ func TestStoreCommands(t *testing.T) {
 		t.Fatalf("missing key: got %v, want ErrNotFound", err)
 	}
 	// An empty value is a value, not a missing key.
-	if err := s.Set("storage:empty", nil, 60); err != nil {
+	if err := s.Set("storage:empty", nil, 60_000); err != nil {
 		t.Fatal(err)
 	}
 	if v, err := s.Get("storage:empty"); err != nil || v == nil {
@@ -85,7 +85,7 @@ func TestStoreReplicates(t *testing.T) {
 	if err := primary.AddReplica(replicaAddr); err != nil || len(primary.Replicas()) != 1 {
 		t.Fatalf("AddReplica is not idempotent: %v, %v", primary.Replicas(), err)
 	}
-	if err := primary.Set("storage:rep", []byte("v"), 60); err != nil {
+	if err := primary.Set("storage:rep", []byte("v"), 60_000); err != nil {
 		t.Fatal(err)
 	}
 	if v, err := rep.Get("storage:rep"); err != nil || string(v) != "v" {
@@ -140,7 +140,7 @@ func TestHeldReplicaIsRepaired(t *testing.T) {
 	}
 	set := func(k, v string) {
 		t.Helper()
-		if err := primary.Set(k, []byte(v), 60); err != nil {
+		if err := primary.Set(k, []byte(v), 60_000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -219,7 +219,7 @@ func TestSyncCopiesPages(t *testing.T) {
 	}
 	defer rep.Close()
 	for i := range 450 { // more than two SCAN pages
-		if err := primary.Set(fmt.Sprintf("page:%d", i), []byte("v"), 60); err != nil {
+		if err := primary.Set(fmt.Sprintf("page:%d", i), []byte("v"), 60_000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -275,7 +275,7 @@ func TestAsyncReplication(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range 300 { // one key rewritten: the rep must end on the last value
-		if err := primary.Set("async:k", []byte(strconv.Itoa(i)), 60); err != nil {
+		if err := primary.Set("async:k", []byte(strconv.Itoa(i)), 60_000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -293,7 +293,7 @@ func TestAsyncReplication(t *testing.T) {
 	}
 
 	broken.Store(true)
-	if err := primary.Set("async:held", []byte("x"), 60); err != nil {
+	if err := primary.Set("async:held", []byte("x"), 60_000); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond) // the writer meets the broken link and holds the rep
@@ -327,10 +327,10 @@ func TestSyncMergesByStamp(t *testing.T) {
 	defer b.Close()
 	a.SetStamper(next, true)
 	b.SetStamper(next, true)
-	if err := a.Set("merge:k", []byte("first"), 60); err != nil {
+	if err := a.Set("merge:k", []byte("first"), 60_000); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Set("merge:k", []byte("later"), 60); err != nil {
+	if err := b.Set("merge:k", []byte("later"), 60_000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.Sync(bAddr, true); err != nil {
@@ -365,7 +365,7 @@ func TestStoreTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.Set("tls:k", []byte("v"), 60); err != nil {
+	if err := s.Set("tls:k", []byte("v"), 60_000); err != nil {
 		t.Fatal(err)
 	}
 	if v, err := s.Get("tls:k"); err != nil || string(v) != "v" {
@@ -465,10 +465,10 @@ func TestFanOutHonoursReplicaRights(t *testing.T) {
 
 			// What the primary already holds is copied on attach, and that
 			// copy reaches no further than the fan-out does.
-			if err := primary.Set("pub:old", []byte("v"), 60); err != nil {
+			if err := primary.Set("pub:old", []byte("v"), 60_000); err != nil {
 				t.Fatal(err)
 			}
-			if err := primary.Set("fleet:old", []byte("v"), 60); err != nil {
+			if err := primary.Set("fleet:old", []byte("v"), 60_000); err != nil {
 				t.Fatal(err)
 			}
 			if err := primary.AddReplica(repAddr); err != nil {
@@ -484,10 +484,10 @@ func TestFanOutHonoursReplicaRights(t *testing.T) {
 				t.Fatal("the resync copied a key outside the replica's rights")
 			}
 
-			if err := primary.Set("pub:k", []byte("v"), 60); err != nil {
+			if err := primary.Set("pub:k", []byte("v"), 60_000); err != nil {
 				t.Fatal(err)
 			}
-			if err := primary.Set("fleet:k", []byte("v"), 60); err != nil {
+			if err := primary.Set("fleet:k", []byte("v"), 60_000); err != nil {
 				t.Fatal(err)
 			}
 			settles(t, rep, "pub:k", "v") // the fan-out that carried fleet:k, if any, went out before this one
@@ -497,7 +497,7 @@ func TestFanOutHonoursReplicaRights(t *testing.T) {
 
 			// The replica has a fleet: key of its own — its store is shared
 			// with nobody, but a DEL that reached it would still remove one.
-			if err := rep.Set("fleet:mine", []byte("v"), 60); err != nil {
+			if err := rep.Set("fleet:mine", []byte("v"), 60_000); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := primary.Delete("pub:k", "fleet:mine"); err != nil {
@@ -575,7 +575,7 @@ func TestScopedReplicaIsNeverWaitedOn(t *testing.T) {
 				t.Fatalf("queued: %v, want %v", queued, scoped)
 			}
 			start := time.Now()
-			if err := primary.Set("pub:k", []byte("v"), 60); err != nil {
+			if err := primary.Set("pub:k", []byte("v"), 60_000); err != nil {
 				t.Fatal(err)
 			}
 			took := time.Since(start)
@@ -686,12 +686,12 @@ func TestResyncWalksOnlyTheReplicasRights(t *testing.T) {
 
 	// A small surface in a keyspace mostly out of its reach.
 	for i := range 200 {
-		if err := primary.Set("fleet:"+strconv.Itoa(i), []byte("v"), 60); err != nil {
+		if err := primary.Set("fleet:"+strconv.Itoa(i), []byte("v"), 60_000); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, k := range []string{"pub:a", "pub:b", "news"} {
-		if err := primary.Set(k, []byte("v"), 60); err != nil {
+		if err := primary.Set(k, []byte("v"), 60_000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -779,7 +779,7 @@ func TestFullReplicaIsHeldUntilItHasRoom(t *testing.T) {
 	if err := primary.AddReplica(replicaAddr); err != nil {
 		t.Fatal(err)
 	}
-	if err := primary.Set("full:a", []byte(strings.Repeat("y", 800)), 60); err != nil {
+	if err := primary.Set("full:a", []byte(strings.Repeat("y", 800)), 60_000); err != nil {
 		t.Fatalf("a full replica failed the write on the primary: %v", err)
 	}
 	if _, err := rep.Get("full:a"); err == nil {
@@ -832,7 +832,7 @@ func TestRemovedReplicaMissesAreReplayed(t *testing.T) {
 	defer rep.Close()
 	set := func(k, v string) {
 		t.Helper()
-		if err := primary.Set(k, []byte(v), 60); err != nil {
+		if err := primary.Set(k, []byte(v), 60_000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -887,5 +887,19 @@ func TestRemovedReplicaMissesAreReplayed(t *testing.T) {
 	}
 	if v, _ := rep.Get("gone:a"); string(v) != "3" {
 		t.Fatalf("gone:a on the replica = %q after a spilled repair", v)
+	}
+}
+
+// A TTL in whole seconds goes out as SETEX, as every node has always sent;
+// only one that is not goes out as SET PX, which a node of any version takes.
+func TestSetCommand(t *testing.T) {
+	for ms, want := range map[int64][]string{
+		60_000: {"SETEX", "k", "60", "v"},
+		1500:   {"SET", "k", "v", "PX", "1500"},
+		100:    {"SET", "k", "v", "PX", "100"},
+	} {
+		if got := replica.SetCommand("k", "v", ms); !slices.Equal(got, want) {
+			t.Errorf("%d ms: %q, want %q", ms, got, want)
+		}
 	}
 }

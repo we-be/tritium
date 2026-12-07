@@ -321,16 +321,35 @@ func (s *Store) Apply(cmd resp.Command) (any, error) {
 	return s.primary.do(cmd)
 }
 
-// Set stores value under key for ttl seconds, then replicates the write.
-func (s *Store) Set(key string, value []byte, ttl int) error {
-	_, err := s.set(key, value, ttl, "")
+// Set stores value under key for ttlMs milliseconds, then replicates the write.
+func (s *Store) Set(key string, value []byte, ttlMs int64) error {
+	_, err := s.set(key, value, ttlMs, "")
 	return err
+}
+
+// SetCommand is the write that stores value under key for ttlMs
+// milliseconds: SETEX in whole seconds, as every node has always sent, and
+// SET PX only for a TTL that is not, which a node of any version takes.
+func SetCommand(key, value string, ttlMs int64) []string {
+	if ttlMs%1000 == 0 {
+		return []string{"SETEX", key, strconv.FormatInt(ttlMs/1000, 10), value}
+	}
+	return append([]string{"SET", key, value}, Expiry(ttlMs)...)
+}
+
+// Expiry is the SET option for a TTL of ms milliseconds: EX in whole seconds,
+// else PX.
+func Expiry(ms int64) []string {
+	if ms%1000 == 0 {
+		return []string{"EX", strconv.FormatInt(ms/1000, 10)}
+	}
+	return []string{"PX", strconv.FormatInt(ms, 10)}
 }
 
 // set writes key on the primary and fans it out to every replica but
 // except, returning the form the replicas got.
-func (s *Store) set(key string, value []byte, ttl int, except string) (resp.Command, error) {
-	local, remote := s.stamped("SETEX", key, strconv.Itoa(ttl), string(value))
+func (s *Store) set(key string, value []byte, ttlMs int64, except string) (resp.Command, error) {
+	local, remote := s.stamped(SetCommand(key, string(value), ttlMs)...)
 	v, err := s.primary.do(local)
 	if err != nil {
 		return nil, fmt.Errorf("primary: %w", err)
@@ -416,8 +435,8 @@ type Forwarded struct {
 // Forwarded is this store as seen from a write the node at from forwarded.
 func (s *Store) Forwarded(from string) *Forwarded { return &Forwarded{s: s, from: from} }
 
-func (f *Forwarded) Set(key string, value []byte, ttl int) error {
-	remote, err := f.s.set(key, value, ttl, f.from)
+func (f *Forwarded) Set(key string, value []byte, ttlMs int64) error {
+	remote, err := f.s.set(key, value, ttlMs, f.from)
 	if err == nil {
 		f.sent = append(f.sent, remote)
 	}

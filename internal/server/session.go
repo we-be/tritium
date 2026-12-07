@@ -54,7 +54,7 @@ type session struct {
 // another node forwarded here with FROM, the view of it that leaves that
 // node out and remembers what the others got.
 type writer interface {
-	Set(key string, value []byte, ttl int) error
+	Set(key string, value []byte, ttlMs int64) error
 	Delete(keys ...string) (int64, error)
 	Mutate(cmds ...resp.Command) ([]any, error)
 	Replicate(cmds ...resp.Command)

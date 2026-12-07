@@ -180,6 +180,21 @@ func TestScoreFormat(t *testing.T) {
 	}
 }
 
+// A PX expiry is kept in milliseconds: rounded up to whole seconds, a PX 100
+// key lived a full second and TTL answered 1 (#10). The NX form too.
+func TestPXMilliseconds(t *testing.T) {
+	c := dial(t, startNode(t, config.Config{}))
+	c.want("OK", "SET", "px:k", "v", "PX", "100")
+	c.want("OK", "SET", "px:nx", "v", "PX", "100", "NX")
+	c.want("OK", "SET", "px:long", "v", "PX", "1500")
+	c.want(int64(0), "TTL", "px:k")
+	time.Sleep(300 * time.Millisecond)
+	c.want(int64(-2), "TTL", "px:k")
+	c.want(nil, "GET", "px:k")
+	c.want(int64(0), "EXISTS", "px:k", "px:nx")
+	c.want("v", "GET", "px:long")
+}
+
 func TestCommands(t *testing.T) {
 	s := startNode(t, config.Config{})
 	c := dial(t, s)
