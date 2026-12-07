@@ -102,6 +102,16 @@ Dates are tag dates. `gh release list --repo we-be/tritium` is the authoritative
   wrong: a SCAN MATCH pattern ending in `\` matches a literal `\` (#3), an option with no
   value is `ERR syntax error` (#4), and NaN is refused as a ZADD score or a range bound
   (#5). Roll it.
+- **v0.18.12** (2026-12-07) — **Two ways to lose a key, closed.** A TTL of 9223372037
+  seconds or more wrapped a `time.Duration` into the past, so `SET … EX`, `SETEX` or
+  `EXPIRE` with it deleted the key at once (#8); and `ZREMRANGEBYSCORE` on a string key
+  deleted the string (#12) — the sorted-set commands now answer `WRONGTYPE` there, as
+  Valkey does. Also: `PX` is kept in milliseconds instead of rounded up to whole seconds
+  (#10; a sub-second TTL replicates as `SET … PX`, which any node takes), and the rest of
+  what the qwen-box hunt found unlike Valkey 9.2.1 — expiry error wording (#9), score
+  formatting in `WITHSCORES` (#11), hex and out-of-range scores, SCAN TYPE/COUNT,
+  SELECT, HELLO and `CLIENT SETNAME ""`, and EXPIRE's combined options (#13). A peer
+  older than this refuses a replicated `EXPIRE` with two options until it rolls. Roll it.
 
 ## v0.17.x — ownership weights and forwarding (2026-09-08)
 
