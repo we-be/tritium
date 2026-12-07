@@ -111,7 +111,7 @@ go run ./cmd/tritium-cli events -since 1h     # this node's view of every node's
 | `DEL key [key ...]`                         |                                                         |
 | `EXISTS key [key ...]`                      |                                                         |
 | `TTL key`                                   |                                                         |
-| `EXPIRE key seconds [NX \| XX \| GT \| LT]` | Seconds must be positive; use `DEL` to remove a key   |
+| `EXPIRE key seconds [NX \| XX \| GT \| LT ...]` | Seconds must be positive; use `DEL` to remove a key. Options combine as in Valkey (`XX GT`); NX with another, or GT with LT, is refused |
 | `ZADD key score member [...]`               | Plain form only; the set's TTL is refreshed to the default |
 | `ZRANGEBYSCORE`, `ZREM`, `ZREMRANGEBYSCORE`, `ZCARD` | Passed through; writes replicate                |
 | `SCAN cursor [MATCH pattern] [COUNT n] [TYPE t]`, `TYPE key`, `DBSIZE` | Read the local primary, like `GET`; the cursor is opaque. `KEYS` stays unsupported — it has no cursor |

@@ -335,6 +335,33 @@ func TestParseScore(t *testing.T) {
 	}
 }
 
+// TestExpireOptions: EXPIRE's options combine as in Valkey, and a key without
+// an expiry counts as one that never comes: GT never beats it, LT always does.
+func TestExpireOptions(t *testing.T) {
+	s := New(Options{})
+	defer s.Close()
+	do(t, s, "SET", "k", "v")
+	for _, c := range []struct {
+		args []string
+		want int64
+	}{
+		{[]string{"100", "GT"}, 0}, {[]string{"100", "XX"}, 0}, {[]string{"100", "XX", "LT"}, 0},
+		{[]string{"100", "LT"}, 1}, // the TTL is now 100
+		{[]string{"200", "XX", "GT"}, 1}, {[]string{"150", "GT", "XX"}, 0}, {[]string{"50", "LT", "XX"}, 1},
+		{[]string{"60", "LT", "LT"}, 0}, {[]string{"500", "NX"}, 0},
+	} {
+		if got := do(t, s, append([]string{"EXPIRE", "k"}, c.args...)...); got != c.want {
+			t.Fatalf("EXPIRE k %v: %v, want %d", c.args, got, c.want)
+		}
+	}
+	if ttl := do(t, s, "TTL", "k"); ttl != int64(50) {
+		t.Fatalf("TTL: %v", ttl)
+	}
+	if err, ok := do(t, s, "EXPIRE", "k", "5", "GT", "LT").(error); !ok || !strings.Contains(err.Error(), "GT and LT") {
+		t.Fatalf("GT LT: %v", err)
+	}
+}
+
 // The table refuses a command with the wrong number of arguments before its
 // handler runs, and says which command, as a real server does.
 func TestArity(t *testing.T) {

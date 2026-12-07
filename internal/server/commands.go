@@ -48,7 +48,7 @@ var commands = map[string]command{
 	"DEL":               {min: 1, max: -1, fn: (*session).del, access: writesAll},
 	"EXISTS":            {min: 1, max: -1, fn: (*session).exists, access: readsAll},
 	"TTL":               {min: 1, max: 1, fn: (*session).ttl, access: reads},
-	"EXPIRE":            {min: 2, max: 3, fn: (*session).expire, access: writes},
+	"EXPIRE":            {min: 2, max: -1, fn: (*session).expire, access: writes},
 	"ZADD":              {min: 3, max: -1, fn: (*session).zadd, access: writes},
 	"ZRANGEBYSCORE":     {min: 3, max: -1, fn: (*session).query, passthrough: true, access: reads},
 	"ZREM":              {min: 2, max: -1, fn: (*session).mutate, passthrough: true, access: writes},
@@ -301,18 +301,14 @@ func (s *session) mutate(args []string) []byte {
 // expire handles EXPIRE key seconds [NX|XX|GT|LT]. Seconds must be
 // positive: keys are removed with DEL, not by expiring them into the past.
 func (s *session) expire(args []string) []byte {
+	if _, bad := memstore.ExpireOptions(args[2:]); bad != "" {
+		return resp.AppendError(nil, bad)
+	}
 	ms, bad := expiryArg(args[1], "expire", 1000)
 	if bad != nil {
 		return bad
 	}
 	args[1] = strconv.FormatInt(s.userTTL(ms)/1000, 10)
-	if len(args) == 3 {
-		switch strings.ToUpper(args[2]) {
-		case "NX", "XX", "GT", "LT":
-		default:
-			return resp.AppendError(nil, "ERR Unsupported option "+args[2])
-		}
-	}
 	return s.mutate(append([]string{"EXPIRE"}, args...))
 }
 

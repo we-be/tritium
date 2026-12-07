@@ -228,6 +228,10 @@ func (s *Store) setString(b []byte, k string, v []byte, exp time.Time) []byte {
 
 // expire handles EXPIRE key seconds [NX | XX | GT | LT].
 func (s *Store) expire(b []byte, args []string) []byte {
+	o, bad := ExpireOptions(args[3:])
+	if bad != "" {
+		return resp.AppendError(b, bad)
+	}
 	n, err := strconv.Atoi(args[2])
 	if err != nil {
 		return errNotInt(b)
@@ -240,28 +244,43 @@ func (s *Store) expire(b []byte, args []string) []byte {
 	if !ok {
 		return resp.AppendError(b, "ERR invalid expire time in 'expire' command")
 	}
-	if len(args) == 4 {
-		switch strings.ToUpper(args[3]) {
-		case "GT":
-			if !e.exp.IsZero() && !exp.After(e.exp) {
-				return resp.AppendInt(b, 0)
-			}
-		case "LT":
-			if !e.exp.IsZero() && !exp.Before(e.exp) {
-				return resp.AppendInt(b, 0)
-			}
-		case "NX":
-			if !e.exp.IsZero() {
-				return resp.AppendInt(b, 0)
-			}
-		case "XX":
-			if e.exp.IsZero() {
-				return resp.AppendInt(b, 0)
-			}
-		}
+	// A key without an expiry counts as one that never comes, for GT and LT.
+	volatile := !e.exp.IsZero()
+	if (o.NX && volatile) || (o.XX && !volatile) || (o.GT && (!volatile || !exp.After(e.exp))) || (o.LT && volatile && !exp.Before(e.exp)) {
+		return resp.AppendInt(b, 0)
 	}
 	s.setExpiry(args[1], e, exp)
 	return resp.AppendInt(b, 1)
+}
+
+// ExpireOpts are EXPIRE's conditions.
+type ExpireOpts struct{ NX, XX, GT, LT bool }
+
+// ExpireOptions reads EXPIRE's options as Valkey does: any of them, repeats
+// allowed, but NX with any other or GT with LT refused, each with Valkey's
+// error, returned as bad.
+func ExpireOptions(opts []string) (o ExpireOpts, bad string) {
+	for _, opt := range opts {
+		switch strings.ToUpper(opt) {
+		case "NX":
+			o.NX = true
+		case "XX":
+			o.XX = true
+		case "GT":
+			o.GT = true
+		case "LT":
+			o.LT = true
+		default:
+			return o, "ERR Unsupported option " + opt
+		}
+	}
+	switch {
+	case o.NX && (o.XX || o.GT || o.LT):
+		return o, "ERR NX and XX, GT or LT options at the same time are not compatible"
+	case o.GT && o.LT:
+		return o, "ERR GT and LT options at the same time are not compatible"
+	}
+	return o, ""
 }
 
 // ── keys ──────────────────────────────────────────────────────────────────

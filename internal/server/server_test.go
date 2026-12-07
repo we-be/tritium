@@ -204,6 +204,14 @@ func TestValkeyReplies(t *testing.T) {
 	if v, err := c.do("ZRANGEBYSCORE", "vr:z", "0xf", "1e400", "WITHSCORES"); err != nil || !reflect.DeepEqual(v, []any{[]byte("m"), []byte("16")}) {
 		t.Fatalf("ZRANGEBYSCORE with hex and out-of-range bounds: %q, %v", v, err)
 	}
+	c.want("OK", "SET", "vr:k", "v", "EX", "100")
+	c.wantErr("ERR NX and XX, GT or LT options at the same time are not compatible", "EXPIRE", "vr:k", "500", "NX", "XX")
+	c.wantErr("ERR NX and XX, GT or LT options at the same time are not compatible", "EXPIRE", "vr:k", "500", "NX", "GT")
+	c.wantErr("ERR GT and LT options at the same time are not compatible", "EXPIRE", "vr:k", "500", "GT", "LT")
+	c.wantErr("ERR Unsupported option FOO", "EXPIRE", "vr:k", "500", "FOO")
+	c.want(int64(1), "EXPIRE", "vr:k", "500", "XX", "GT")
+	c.want(int64(0), "EXPIRE", "vr:k", "400", "XX", "GT")
+	c.want(int64(0), "EXPIRE", "vr:k", "500", "NX", "NX")
 	c.wantErr("ERR unknown type name 'nosuch'", "SCAN", "0", "TYPE", "nosuch")
 	if v, err := c.do("SCAN", "0", "TYPE", "HASH"); err != nil || len(v.([]any)[1].([]any)) != 0 {
 		t.Fatalf("SCAN TYPE HASH: %v, %v", v, err)

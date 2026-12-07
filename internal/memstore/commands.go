@@ -42,7 +42,7 @@ func init() {
 		"EXISTS":           {1, -1, (*Store).exists},
 		"TTL":              {1, 1, (*Store).ttl},
 		"PTTL":             {1, 1, (*Store).ttl},
-		"EXPIRE":           {2, 3, (*Store).expire},
+		"EXPIRE":           {2, -1, (*Store).expire},
 		"TYPE":             {1, 1, (*Store).typ},
 		"SCAN":             {1, -1, (*Store).scan},
 		"DBSIZE":           {0, 0, (*Store).dbsize},
