@@ -2,6 +2,7 @@ package memstore
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -300,6 +301,36 @@ func TestFormatScore(t *testing.T) {
 		}
 		if got := formatScore(f); got != want {
 			t.Errorf("%s: got %s, want %s", in, got, want)
+		}
+	}
+}
+
+// TestParseScore: ZADD takes and refuses what Valkey 9.2.1 does (#13), and a
+// range bound reads more leniently, as Valkey's bare strtod does. Every row
+// was checked against a real one.
+func TestParseScore(t *testing.T) {
+	for in, want := range map[string]float64{
+		"0x10": 16, "0X1A": 26, "-0x10": -16, "+0x10": 16, "0x1.8p1": 3, "0x1p4": 16, "0x.8": 0.5,
+		".5": 0.5, "5.": 5, "+1.5": 1.5, "infinity": math.Inf(1), "-Infinity": math.Inf(-1), "INF": math.Inf(1),
+		"3e-324": 5e-324,
+	} {
+		if f, err := ParseScore(in); err != nil || f != want {
+			t.Errorf("ParseScore(%q) = %v, %v; want %v", in, f, err, want)
+		}
+	}
+	for _, in := range []string{"0x", "1e", "0x10p", "1_000", "0x1_0", "1e400", "-1e400", "1e-400", "0x1p-2000", " 1", "1 ", "0b1", "0o7", "nan"} {
+		if f, err := ParseScore(in); err == nil {
+			t.Errorf("ParseScore(%q) = %v, want an error", in, f)
+		}
+	}
+	for in, want := range map[string]float64{"1e400": math.Inf(1), "-1e400": math.Inf(-1), "1e-400": 0, "0x10": 16, "(0x10": 16, " 1": 1, "( 1": 1} {
+		if f, _, err := parseBound(in); err != nil || f != want {
+			t.Errorf("parseBound(%q) = %v, %v; want %v", in, f, err, want)
+		}
+	}
+	for _, in := range []string{"0x1_0", "nan", "1 "} {
+		if _, _, err := parseBound(in); err == nil {
+			t.Errorf("parseBound(%q): want an error", in)
 		}
 	}
 }

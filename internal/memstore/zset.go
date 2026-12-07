@@ -28,8 +28,8 @@ func (s *Store) zadd(b []byte, args []string) []byte {
 	scores := make([]float64, 0, (len(args)-2)/2)
 	var need int64
 	for i := 2; i < len(args); i += 2 {
-		score, err := strconv.ParseFloat(args[i], 64)
-		if err != nil || math.IsNaN(score) { // NaN fails every range test and has no sort order, so Redis refuses it
+		score, err := ParseScore(args[i])
+		if err != nil {
 			return resp.AppendError(b, "ERR value is not a valid float")
 		}
 		scores = append(scores, score)
@@ -254,23 +254,68 @@ func sortMembers(e *entry, members []string) {
 
 // parseBound reads a ZRANGEBYSCORE bound: a float, -inf, +inf, or "(" for
 // exclusive. NaN is refused, as in Redis: no score is above or below it.
+// Valkey reads a bound with a bare strtod, so leading space is skipped and a
+// number past a double's range is taken as ±Inf or 0 rather than refused.
 func parseBound(s string) (float64, bool, error) {
 	exclusive := strings.HasPrefix(s, "(")
-	s = strings.TrimPrefix(s, "(")
-	switch s {
-	case "-inf":
-		return math.Inf(-1), exclusive, nil
-	case "+inf", "inf":
-		return math.Inf(1), exclusive, nil
-	}
-	f, err := strconv.ParseFloat(s, 64)
+	s = strings.TrimLeft(strings.TrimPrefix(s, "("), " \t\n\v\f\r")
+	f, _, err := strtod(s)
 	if err == nil && math.IsNaN(f) {
 		err = errNaN
 	}
 	return f, exclusive, err
 }
 
-var errNaN = errors.New("NaN is not a score")
+// ParseScore reads a ZADD score as Valkey does: what strtod takes, hex
+// included ("0x10" is 16), but not NaN, which fails every range test and has
+// no sort order, and not a number past a double's range either way (1e400,
+// 1e-400), which strtod flags and Valkey refuses.
+func ParseScore(s string) (float64, error) {
+	f, inRange, err := strtod(s)
+	switch {
+	case err != nil:
+		return 0, err
+	case math.IsNaN(f):
+		return 0, errNaN
+	case !inRange:
+		return 0, errRange
+	}
+	return f, nil
+}
+
+// strtod reads a float as C's strtod does, which is what Valkey reads scores
+// and bounds with: ParseFloat's syntax less its underscores, and a hex float
+// needs no p exponent. inRange is false for a number that overflowed to ±Inf
+// or underflowed to 0, where strtod sets ERANGE; ParseFloat says nothing of
+// an underflow, so a zero whose digits are not all zero is one.
+func strtod(s string) (f float64, inRange bool, err error) {
+	if strings.Contains(s, "_") {
+		return 0, false, errSyntax
+	}
+	t := strings.ToLower(strings.TrimLeft(s, "+-"))
+	hex := strings.HasPrefix(t, "0x")
+	if hex && !strings.Contains(t, "p") {
+		s += "p0"
+	}
+	f, err = strconv.ParseFloat(s, 64)
+	if errors.Is(err, strconv.ErrRange) {
+		return f, false, nil
+	}
+	if err != nil || f != 0 {
+		return f, err == nil, err
+	}
+	mant, _, _ := strings.Cut(t, "e")
+	if hex {
+		mant, _, _ = strings.Cut(t[2:], "p")
+	}
+	return f, !strings.ContainsAny(mant, "123456789abcdef"), nil
+}
+
+var (
+	errNaN    = errors.New("NaN is not a score")
+	errRange  = errors.New("score out of range")
+	errSyntax = errors.New("not a float")
+)
 
 // formatScore writes a score as Valkey does (#11): an integer within ±2^62 as
 // one, inf and -inf for the infinities, and anything else as fpconv_dtoa

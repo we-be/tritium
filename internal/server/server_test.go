@@ -199,6 +199,11 @@ func TestPXMilliseconds(t *testing.T) {
 // Valkey 9.2.1.
 func TestValkeyReplies(t *testing.T) {
 	c := dial(t, startNode(t, config.Config{}))
+	c.want(int64(1), "ZADD", "vr:z", "0x10", "m")
+	c.wantErr("ERR value is not a valid float", "ZADD", "vr:z", "1e400", "m")
+	if v, err := c.do("ZRANGEBYSCORE", "vr:z", "0xf", "1e400", "WITHSCORES"); err != nil || !reflect.DeepEqual(v, []any{[]byte("m"), []byte("16")}) {
+		t.Fatalf("ZRANGEBYSCORE with hex and out-of-range bounds: %q, %v", v, err)
+	}
 	c.wantErr("ERR unknown type name 'nosuch'", "SCAN", "0", "TYPE", "nosuch")
 	if v, err := c.do("SCAN", "0", "TYPE", "HASH"); err != nil || len(v.([]any)[1].([]any)) != 0 {
 		t.Fatalf("SCAN TYPE HASH: %v, %v", v, err)

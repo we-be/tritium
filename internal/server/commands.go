@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/we-be/tritium/internal/memstore"
 	"github.com/we-be/tritium/internal/replica"
 	"github.com/we-be/tritium/internal/resp"
 	"github.com/we-be/tritium/pkg/storage"
@@ -264,7 +265,7 @@ func (s *session) zadd(args []string) []byte {
 		return resp.AppendError(nil, "ERR syntax error")
 	}
 	for i := 1; i < len(args); i += 2 {
-		if f, err := strconv.ParseFloat(args[i], 64); err != nil || math.IsNaN(f) { // NaN has no place in an order
+		if _, err := memstore.ParseScore(args[i]); err != nil {
 			return resp.AppendError(nil, "ERR value is not a valid float")
 		}
 	}
