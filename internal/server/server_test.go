@@ -141,6 +141,28 @@ func TestLongTTL(t *testing.T) {
 	c.want(int64(0), "EXISTS", "ttl:d")
 }
 
+// An expiry that is not a number, or does not fit in an int64, is "not an
+// integer" as in Valkey; "invalid expire time" is for 0 and below (#9).
+func TestExpiryNotANumber(t *testing.T) {
+	c := dial(t, startNode(t, config.Config{}))
+	c.want("OK", "SET", "exn:k", "v", "EX", "60")
+	for _, cmd := range [][]string{
+		{"SET", "exn:a", "v", "EX", "abc"},
+		{"SET", "exn:a", "v", "PX", "abc"},
+		{"SET", "exn:a", "v", "EX", "99999999999999999999"},
+		{"SETEX", "exn:a", "abc", "v"},
+		{"SETEX", "exn:a", "99999999999999999999", "v"},
+		{"EXPIRE", "exn:k", "abc"},
+		{"EXPIRE", "exn:k", "99999999999999999999"},
+	} {
+		c.wantErr("ERR value is not an integer or out of range", cmd...)
+	}
+	c.wantErr("ERR invalid expire time in 'set' command", "SET", "exn:a", "v", "EX", "0")
+	c.wantErr("ERR invalid expire time in 'set' command", "SET", "exn:a", "v", "EX", "-1")
+	c.wantErr("ERR invalid expire time in 'setex' command", "SETEX", "exn:a", "0", "v")
+	c.want("v", "GET", "exn:k")
+}
+
 func TestCommands(t *testing.T) {
 	s := startNode(t, config.Config{})
 	c := dial(t, s)

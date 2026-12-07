@@ -97,9 +97,9 @@ func (s *session) set(args []string) []byte {
 		}
 	}
 	if unit != "" {
-		n, err := strconv.Atoi(expire)
-		if err != nil || n <= 0 {
-			return resp.AppendError(nil, "ERR invalid expire time in 'set' command")
+		n, bad := expiryArg(expire, "set")
+		if bad != nil {
+			return bad
 		}
 		if unit == "PX" {
 			n = (n + 999) / 1000
@@ -140,11 +140,24 @@ func (s *session) stampedPair(local, remote []string) ([]string, []string) {
 }
 
 func (s *session) setex(args []string) []byte {
-	ttl, err := strconv.Atoi(args[1])
-	if err != nil || ttl <= 0 {
-		return resp.AppendError(nil, "ERR invalid expire time in 'setex' command")
+	ttl, bad := expiryArg(args[1], "setex")
+	if bad != nil {
+		return bad
 	}
 	return s.write(args[0], args[2], s.userTTL(ttl))
+}
+
+// expiryArg reads an expiry as Valkey does: a word, or a number past an
+// int64, is not an integer; 0 and below are an invalid expire time.
+func expiryArg(arg, cmd string) (int, []byte) {
+	n, err := strconv.Atoi(arg)
+	if err != nil {
+		return 0, resp.AppendError(nil, "ERR value is not an integer or out of range")
+	}
+	if n <= 0 {
+		return 0, resp.AppendError(nil, "ERR invalid expire time in '"+cmd+"' command")
+	}
+	return n, nil
 }
 
 // userTTL caps what a user with prefix rights may ask for: with eviction
@@ -284,9 +297,9 @@ func (s *session) mutate(args []string) []byte {
 // expire handles EXPIRE key seconds [NX|XX|GT|LT]. Seconds must be
 // positive: keys are removed with DEL, not by expiring them into the past.
 func (s *session) expire(args []string) []byte {
-	n, err := strconv.Atoi(args[1])
-	if err != nil || n <= 0 {
-		return resp.AppendError(nil, "ERR invalid expire time in 'expire' command")
+	n, bad := expiryArg(args[1], "expire")
+	if bad != nil {
+		return bad
 	}
 	args[1] = strconv.Itoa(s.userTTL(n))
 	if len(args) == 3 {

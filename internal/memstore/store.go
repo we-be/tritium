@@ -157,7 +157,10 @@ func (s *Store) set(b []byte, args []string) []byte {
 				return resp.AppendError(b, "ERR syntax error")
 			}
 			n, err := strconv.Atoi(args[i+1])
-			if err != nil || n <= 0 {
+			if err != nil {
+				return errNotInt(b)
+			}
+			if n <= 0 {
 				return resp.AppendError(b, "ERR invalid expire time in 'set' command")
 			}
 			unit := time.Second
@@ -226,8 +229,11 @@ func (s *Store) setString(b []byte, k string, v []byte, exp time.Time) []byte {
 // expire handles EXPIRE key seconds [NX | XX | GT | LT].
 func (s *Store) expire(b []byte, args []string) []byte {
 	n, err := strconv.Atoi(args[2])
+	if err != nil {
+		return errNotInt(b)
+	}
 	e := s.live(args[1])
-	if err != nil || e == nil {
+	if e == nil {
 		return resp.AppendInt(b, 0)
 	}
 	exp, ok := s.expiry(n, time.Second)
@@ -285,6 +291,12 @@ func (s *Store) isZSet(k string) bool {
 func (s *Store) isString(k string) bool {
 	e := s.live(k)
 	return e != nil && e.zset == nil
+}
+
+// errNotInt is Valkey's answer to a number argument that is not an integer
+// or does not fit in an int64.
+func errNotInt(b []byte) []byte {
+	return resp.AppendError(b, "ERR value is not an integer or out of range")
 }
 
 func wrongType(b []byte) []byte {

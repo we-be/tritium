@@ -81,7 +81,10 @@ func (s *Store) stampof(b []byte, args []string) []byte {
 
 func (s *Store) setex(b []byte, args []string) []byte {
 	ttl, err := strconv.Atoi(args[2])
-	if err != nil || ttl <= 0 {
+	if err != nil {
+		return errNotInt(b)
+	}
+	if ttl <= 0 {
 		return resp.AppendError(b, "ERR invalid expire time in 'setex' command")
 	}
 	exp, ok := s.expiry(ttl, time.Second)

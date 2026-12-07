@@ -264,6 +264,19 @@ func TestLongTTL(t *testing.T) {
 	}
 }
 
+// TestExpiryNotANumber: the store words a non-number expiry as Valkey does (#9).
+func TestExpiryNotANumber(t *testing.T) {
+	s := New(Options{})
+	defer s.Close()
+	for _, args := range [][]string{
+		{"SET", "k", "v", "EX", "abc"}, {"SETEX", "k", "abc", "v"}, {"EXPIRE", "k", "abc"},
+	} {
+		if err, ok := do(t, s, args...).(error); !ok || !strings.Contains(err.Error(), "not an integer") {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+}
+
 // The table refuses a command with the wrong number of arguments before its
 // handler runs, and says which command, as a real server does.
 func TestArity(t *testing.T) {
