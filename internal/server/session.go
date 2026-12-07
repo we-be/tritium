@@ -10,6 +10,7 @@ import (
 	"net"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -302,9 +303,11 @@ func (s *session) hello(args []string) []byte {
 	proto := s.proto
 	name, setName := "", false
 	if len(args) > 0 {
-		switch args[0] {
-		case "2", "3":
-			proto = int(args[0][0] - '0')
+		switch v, err := strconv.ParseInt(args[0], 10, 64); {
+		case err != nil:
+			return resp.AppendError(nil, "ERR Protocol version is not an integer or out of range")
+		case v == 2 || v == 3:
+			proto = int(v)
 		default:
 			return resp.AppendError(nil, "NOPROTO unsupported protocol version")
 		}
@@ -345,9 +348,9 @@ func (s *session) hello(args []string) []byte {
 	s.proto = proto
 	var b []byte
 	if proto == 3 {
-		b = resp.AppendMap(nil, 6)
+		b = resp.AppendMap(nil, 7)
 	} else {
-		b = resp.AppendArray(nil, 12)
+		b = resp.AppendArray(nil, 14)
 	}
 	b = resp.AppendBulkString(b, "server")
 	b = resp.AppendBulkString(b, "tritium")
@@ -361,6 +364,8 @@ func (s *session) hello(args []string) []byte {
 	b = resp.AppendBulkString(b, "cluster")
 	b = resp.AppendBulkString(b, "role")
 	b = resp.AppendBulkString(b, "master")
+	b = resp.AppendBulkString(b, "modules") // none, but the key is there, as on Valkey
+	b = resp.AppendArray(b, 0)
 	return b
 }
 
@@ -378,9 +383,9 @@ func (s *session) echo(args []string) []byte {
 var replyBadClientName = resp.AppendError(nil, "ERR Client names cannot contain spaces, newlines or special characters.")
 
 // validClientName reports whether CLIENT SETNAME and HELLO's SETNAME
-// option accept name.
+// option accept name. The empty name clears it, as in Valkey.
 func validClientName(name string) bool {
-	return name != "" && !strings.ContainsAny(name, " \t\r\n")
+	return !strings.ContainsAny(name, " \t\r\n")
 }
 
 // client handles CLIENT: SETNAME and GETNAME so a connection can say what
@@ -438,7 +443,10 @@ func (s *session) command(args []string) []byte {
 }
 
 func (s *session) selectDB(args []string) []byte {
-	if args[0] == "0" {
+	switch n, err := strconv.ParseInt(args[0], 10, 64); {
+	case err != nil:
+		return resp.AppendError(nil, "ERR value is not an integer or out of range")
+	case n == 0:
 		return replyOK
 	}
 	return resp.AppendError(nil, "ERR DB index is out of range")

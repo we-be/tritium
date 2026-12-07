@@ -30,9 +30,15 @@ func (s *Store) scan(b []byte, args []string) []byte {
 			pattern = args[i+1]
 		case "TYPE":
 			typ = strings.ToLower(args[i+1])
+			if !scanTypes[typ] {
+				return resp.AppendError(b, "ERR unknown type name '"+args[i+1]+"'")
+			}
 		case "COUNT":
-			if count, err = strconv.Atoi(args[i+1]); err != nil || count < 1 {
+			if count, err = strconv.Atoi(args[i+1]); err != nil {
 				return resp.AppendError(b, "ERR value is not an integer or out of range")
+			}
+			if count < 1 {
+				return resp.AppendError(b, "ERR syntax error")
 			}
 			count = min(count, scanPageMax) // a hint, not a way to ask for the whole keyspace under one lock
 		default:
@@ -55,6 +61,10 @@ func (s *Store) scan(b []byte, args []string) []byte {
 	}
 	return resp.AppendValue(b, []any{[]byte(strconv.FormatUint(i, 10)), keys})
 }
+
+// scanTypes are the type names SCAN TYPE takes, as in Valkey: an unknown one
+// is refused rather than matching nothing. Only string and zset are kept here.
+var scanTypes = map[string]bool{"string": true, "list": true, "set": true, "zset": true, "hash": true, "stream": true}
 
 // match is the server's glob: * ? [set] [^set] [a-z] and \ escapes. It
 // walks both strings once and backtracks only to the last *, so a pattern

@@ -195,6 +195,33 @@ func TestPXMilliseconds(t *testing.T) {
 	c.want("v", "GET", "px:long")
 }
 
+// Replies #13 found worded or shaped unlike Valkey's, each checked against
+// Valkey 9.2.1.
+func TestValkeyReplies(t *testing.T) {
+	c := dial(t, startNode(t, config.Config{}))
+	c.wantErr("ERR unknown type name 'nosuch'", "SCAN", "0", "TYPE", "nosuch")
+	if v, err := c.do("SCAN", "0", "TYPE", "HASH"); err != nil || len(v.([]any)[1].([]any)) != 0 {
+		t.Fatalf("SCAN TYPE HASH: %v, %v", v, err)
+	}
+	c.wantErr("ERR syntax error", "SCAN", "0", "COUNT", "0")
+	c.wantErr("ERR syntax error", "SCAN", "0", "COUNT", "-1")
+	c.wantErr("ERR value is not an integer or out of range", "SCAN", "0", "COUNT", "abc")
+	c.wantErr("ERR value is not an integer or out of range", "SELECT", "abc")
+	c.wantErr("ERR DB index is out of range", "SELECT", "1")
+	c.wantErr("ERR Protocol version is not an integer or out of range", "HELLO", "abc")
+	c.wantErr("NOPROTO", "HELLO", "1")
+	c.want("OK", "CLIENT", "SETNAME", "named")
+	c.want("OK", "CLIENT", "SETNAME", "")
+	c.want(nil, "CLIENT", "GETNAME")
+	v, err := c.do("HELLO", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hello := v.([]any); len(hello) != 14 || string(hello[12].([]byte)) != "modules" || len(hello[13].([]any)) != 0 {
+		t.Fatalf("HELLO: %q", hello)
+	}
+}
+
 func TestCommands(t *testing.T) {
 	s := startNode(t, config.Config{})
 	c := dial(t, s)
@@ -284,7 +311,7 @@ func TestAuth(t *testing.T) {
 	h.wantErr("NOPROTO", "HELLO", "4")
 	h.wantErr("NOAUTH", "HELLO", "2")
 	h.wantErr("NOAUTH", "HELLO", "2", "SETNAME", "early")
-	if v, err := h.do("HELLO", "2", "AUTH", "default", "s3cret", "SETNAME", "x"); err != nil || len(v.([]any)) != 12 {
+	if v, err := h.do("HELLO", "2", "AUTH", "default", "s3cret", "SETNAME", "x"); err != nil || len(v.([]any)) != 14 {
 		t.Fatalf("HELLO with AUTH: %v, %v", v, err)
 	}
 	h.want("x", "CLIENT", "GETNAME")
@@ -311,7 +338,7 @@ func TestRESP3(t *testing.T) {
 		}
 		got += string(buf[:n])
 	}
-	if !strings.HasPrefix(got, "%6\r\n$6\r\nserver\r\n$7\r\ntritium\r\n") {
+	if !strings.HasPrefix(got, "%7\r\n$6\r\nserver\r\n$7\r\ntritium\r\n") {
 		t.Fatalf("RESP3 replies: %q", got)
 	}
 }
