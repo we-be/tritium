@@ -111,7 +111,7 @@ func (s *Store) zrangebyscore(b []byte, args []string) []byte {
 	for _, m := range members {
 		b = resp.AppendBulkString(b, m)
 		if withScores {
-			b = resp.AppendBulkString(b, strconv.FormatFloat(e.zset[m], 'f', -1, 64))
+			b = resp.AppendBulkString(b, formatScore(e.zset[m]))
 		}
 	}
 	return b
@@ -271,3 +271,45 @@ func parseBound(s string) (float64, bool, error) {
 }
 
 var errNaN = errors.New("NaN is not a score")
+
+// formatScore writes a score as Valkey does (#11): an integer within ±2^62 as
+// one, inf and -inf for the infinities, and anything else as fpconv_dtoa
+// writes it — the shortest digits that read back the same, plain unless the
+// exponent runs long, else d.ddde±x.
+func formatScore(f float64) string {
+	switch {
+	case math.IsInf(f, 1):
+		return "inf"
+	case math.IsInf(f, -1):
+		return "-inf"
+	case f >= -(1<<62) && f <= 1<<62 && f == math.Trunc(f):
+		return strconv.FormatInt(int64(f), 10) // and -0 is 0
+	}
+	sci := strconv.FormatFloat(f, 'e', -1, 64) // [-]d[.ddd]e±xx, the shortest digits
+	sign := ""
+	if sci[0] == '-' {
+		sign, sci = "-", sci[1:]
+	}
+	mant, e, _ := strings.Cut(sci, "e")
+	x, _ := strconv.Atoi(e) // the first digit's power of ten
+	digits := strings.Replace(mant, ".", "", 1)
+	n := len(digits)
+	k := x - n + 1 // f is digits × 10^k
+	exp := max(x, -x)
+	switch {
+	case k >= 0 && exp < n+7:
+		return sign + digits + strings.Repeat("0", k)
+	case k < 0 && (k > -7 || exp < 4):
+		if point := n + k; point > 0 {
+			return sign + digits[:point] + "." + digits[point:]
+		}
+		return sign + "0." + strings.Repeat("0", -(n+k)) + digits
+	}
+	if n > 1 {
+		mant = digits[:1] + "." + digits[1:]
+	}
+	if x < 0 {
+		return sign + mant + "e-" + strconv.Itoa(exp)
+	}
+	return sign + mant + "e+" + strconv.Itoa(exp)
+}

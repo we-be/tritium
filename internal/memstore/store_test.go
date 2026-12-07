@@ -277,6 +277,33 @@ func TestExpiryNotANumber(t *testing.T) {
 	}
 }
 
+// TestFormatScore: a score reads back as Valkey 9.2.1 writes it (#11); every
+// row is ZADD then ZSCORE against a real one.
+func TestFormatScore(t *testing.T) {
+	for in, want := range map[string]string{
+		"-0": "0", "3": "3", "1.5": "1.5", "0.1": "0.1", "-123.25": "-123.25", "123.456": "123.456",
+		"inf": "inf", "-inf": "-inf", "+inf": "inf",
+		"1e-7": "1e-7", "1.5e-7": "1.5e-7", "-1.5e-7": "-1.5e-7", "0.000001": "0.000001",
+		"0.0000015": "1.5e-6", "5e-5": "0.00005", "2.5e-4": "0.00025", "0.00012": "0.00012",
+		"0.001234": "0.001234", "1.2345678901234567": "1.2345678901234567",
+		"1.2345678901234567e-5": "1.2345678901234568e-5", "-2.5e-10": "-2.5e-10",
+		"5e-324": "5e-324", "2.2250738585072014e-308": "2.2250738585072014e-308",
+		"1e8": "100000000", "1e17": "100000000000000000", "1e18": "1000000000000000000",
+		"123456789012345678": "123456789012345680", "4611686018427387905": "4611686018427387904",
+		"9223372036854775808": "9223372036854776000", "1234567890123456789012": "1234567890123456800000",
+		"1e19": "1e+19", "1.2345e19": "1.2345e+19", "1e20": "1e+20", "-1e21": "-1e+21",
+		"1.5e21": "1.5e+21", "1e100": "1e+100", "1.7976931348623157e308": "1.7976931348623157e+308",
+	} {
+		f, _, err := parseBound(in)
+		if err != nil {
+			t.Fatal(in, err)
+		}
+		if got := formatScore(f); got != want {
+			t.Errorf("%s: got %s, want %s", in, got, want)
+		}
+	}
+}
+
 // The table refuses a command with the wrong number of arguments before its
 // handler runs, and says which command, as a real server does.
 func TestArity(t *testing.T) {

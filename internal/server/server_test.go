@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +162,22 @@ func TestExpiryNotANumber(t *testing.T) {
 	c.wantErr("ERR invalid expire time in 'set' command", "SET", "exn:a", "v", "EX", "-1")
 	c.wantErr("ERR invalid expire time in 'setex' command", "SETEX", "exn:a", "0", "v")
 	c.want("v", "GET", "exn:k")
+}
+
+// ZRANGEBYSCORE WITHSCORES writes a score as Valkey does: inf, not +Inf, and
+// 1e+20 and 1e-7 in exponent form (#11).
+func TestScoreFormat(t *testing.T) {
+	c := dial(t, startNode(t, config.Config{}))
+	for i, tc := range []struct{ in, want string }{
+		{"inf", "inf"}, {"-inf", "-inf"}, {"+inf", "inf"}, {"-0", "0"},
+		{"1e-7", "1e-7"}, {"1e20", "1e+20"}, {"1.5", "1.5"}, {"123456789012345678", "123456789012345680"},
+	} {
+		k := "score:" + strconv.Itoa(i)
+		c.want(int64(1), "ZADD", k, tc.in, "m")
+		if v, err := c.do("ZRANGEBYSCORE", k, "-inf", "+inf", "WITHSCORES"); err != nil || !reflect.DeepEqual(v, []any{[]byte("m"), []byte(tc.want)}) {
+			t.Errorf("score %s: %q, %v; want %s", tc.in, v, err, tc.want)
+		}
+	}
 }
 
 func TestCommands(t *testing.T) {
