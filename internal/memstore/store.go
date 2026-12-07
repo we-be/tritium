@@ -8,6 +8,7 @@ package memstore
 import (
 	"hash/maphash"
 	"log/slog"
+	"math"
 	"net"
 	"runtime/debug"
 	"strconv"
@@ -163,7 +164,10 @@ func (s *Store) set(b []byte, args []string) []byte {
 			if strings.EqualFold(args[i], "PX") {
 				unit = time.Millisecond
 			}
-			exp = s.now().Add(time.Duration(n) * unit)
+			var ok bool
+			if exp, ok = s.expiry(n, unit); !ok {
+				return resp.AppendError(b, "ERR invalid expire time in 'set' command")
+			}
 			i++
 		default:
 			return resp.AppendError(b, "ERR syntax error")
@@ -177,6 +181,37 @@ func (s *Store) set(b []byte, args []string) []byte {
 		exp = old.exp
 	}
 	return s.setString(b, args[1], []byte(args[2]), exp)
+}
+
+// expiry is the moment n units (time.Second or time.Millisecond) from now.
+// A time.Duration holds about 292 years, and n*unit once wrapped past that
+// into the past, so a key given a longer TTL vanished at once (#8); a longer
+// one is added as Unix milliseconds. ok is false where Valkey refuses too: an
+// expiry whose Unix milliseconds do not fit in an int64.
+func (s *Store) expiry(n int, unit time.Duration) (time.Time, bool) {
+	now, ms := s.now(), int64(n)
+	if unit == time.Second {
+		if ms > math.MaxInt64/1000 {
+			return time.Time{}, false
+		}
+		ms *= 1000
+	}
+	if ms > math.MaxInt64-now.UnixMilli() {
+		return time.Time{}, false
+	}
+	if ms <= math.MaxInt64/int64(time.Millisecond) {
+		return now.Add(time.Duration(ms) * time.Millisecond), true
+	}
+	return time.UnixMilli(now.UnixMilli() + ms).Add(time.Duration(now.Nanosecond() % 1e6)), true
+}
+
+// untilMs is the milliseconds from now to exp, which Sub cannot give past
+// the 292 years a Duration holds: it stops there.
+func untilMs(exp, now time.Time) int64 {
+	if d := exp.Sub(now); d < math.MaxInt64 {
+		return int64(d / time.Millisecond)
+	}
+	return exp.UnixMilli() - now.UnixMilli()
 }
 
 func (s *Store) setString(b []byte, k string, v []byte, exp time.Time) []byte {
@@ -195,7 +230,10 @@ func (s *Store) expire(b []byte, args []string) []byte {
 	if err != nil || e == nil {
 		return resp.AppendInt(b, 0)
 	}
-	exp := s.now().Add(time.Duration(n) * time.Second)
+	exp, ok := s.expiry(n, time.Second)
+	if !ok {
+		return resp.AppendError(b, "ERR invalid expire time in 'expire' command")
+	}
 	if len(args) == 4 {
 		switch strings.ToUpper(args[3]) {
 		case "GT":

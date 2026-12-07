@@ -233,6 +233,37 @@ func TestZSetOnString(t *testing.T) {
 	}
 }
 
+// TestLongTTL: a TTL past the 292 years a Duration holds, and past 2262 where
+// UnixNano ends, keeps the key through a sweep and reads back whole (#8).
+func TestLongTTL(t *testing.T) {
+	s := New(Options{})
+	defer s.Close()
+	do(t, s, "SET", "a", "v", "EX", "10000000000")
+	do(t, s, "SETEX", "b", "10000000000", "v")
+	do(t, s, "SET", "c", "v", "PX", "10000000000000")
+	do(t, s, "SET", "d", "v")
+	do(t, s, "EXPIRE", "d", "10000000000")
+	if n := do(t, s, "DBSIZE"); n != int64(4) { // DBSIZE sweeps everything expired first
+		t.Fatalf("DBSIZE after a sweep: %v", n)
+	}
+	for _, k := range []string{"a", "b", "c", "d"} {
+		if ttl := do(t, s, "TTL", k); ttl != int64(10000000000) {
+			t.Fatalf("TTL %s: %v", k, ttl)
+		}
+		if pttl := do(t, s, "PTTL", k).(int64); pttl <= 10000000000000-1000 || pttl > 10000000000000 {
+			t.Fatalf("PTTL %s: %v", k, pttl)
+		}
+	}
+	for _, args := range [][]string{
+		{"SET", "e", "v", "EX", "9223372036854775"}, {"SET", "e", "v", "PX", "9223372036854775807"},
+		{"SETEX", "e", "9223372036854775807", "v"}, {"EXPIRE", "a", "9223372036854775"},
+	} {
+		if err, ok := do(t, s, args...).(error); !ok || !strings.Contains(err.Error(), "invalid expire time") {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+}
+
 // The table refuses a command with the wrong number of arguments before its
 // handler runs, and says which command, as a real server does.
 func TestArity(t *testing.T) {

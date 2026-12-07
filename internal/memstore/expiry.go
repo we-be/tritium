@@ -30,9 +30,16 @@ func (s *Store) setExpiry(k string, e *entry, exp time.Time) {
 	s.gen++
 	e.gen, e.exp = s.gen, exp
 	if !exp.IsZero() {
-		heap.Push(&s.exp, item{at: exp.UnixNano(), key: k, gen: e.gen})
+		at := int64(math.MaxInt64) // past 2262 UnixNano wraps, and the sweep took the key as long expired (#8)
+		if exp.Before(nanoEnd) {
+			at = exp.UnixNano()
+		}
+		heap.Push(&s.exp, item{at: at, key: k, gen: e.gen})
 	}
 }
+
+// nanoEnd is the last moment UnixNano can name.
+var nanoEnd = time.Unix(0, math.MaxInt64)
 
 // sweep removes up to limit expired keys, soonest first, and tombstones
 // past their time.

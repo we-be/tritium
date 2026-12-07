@@ -119,6 +119,28 @@ func TestZSetWrongType(t *testing.T) {
 	c.want(int64(0), "ZREM", "zwt:missing", "m")
 }
 
+// A TTL past the 292 years a time.Duration holds once wrapped into the past
+// and the key vanished at once (#8). Valkey keeps it, and refuses an expiry
+// whose Unix milliseconds overflow an int64.
+func TestLongTTL(t *testing.T) {
+	c := dial(t, startNode(t, config.Config{}))
+	c.want("OK", "SET", "ttl:a", "v", "EX", "10000000000")
+	c.want("OK", "SETEX", "ttl:b", "10000000000", "v")
+	c.want("OK", "SET", "ttl:c", "v", "EX", "60")
+	c.want(int64(1), "EXPIRE", "ttl:c", "10000000000")
+	for _, k := range []string{"ttl:a", "ttl:b", "ttl:c"} {
+		c.want("v", "GET", k)
+		if ttl, err := c.do("TTL", k); err != nil || ttl.(int64) < 9999999990 || ttl.(int64) > 10000000000 {
+			t.Fatalf("TTL %s: %v, %v", k, ttl, err)
+		}
+	}
+	c.wantErr("ERR invalid expire time", "SET", "ttl:d", "v", "EX", "9223372036854775807")
+	c.wantErr("ERR invalid expire time in 'setex'", "SETEX", "ttl:d", "9223372036854775807", "v")
+	c.wantErr("ERR invalid expire time in 'expire'", "EXPIRE", "ttl:c", "9223372036854775807")
+	c.want("v", "GET", "ttl:c")
+	c.want(int64(0), "EXISTS", "ttl:d")
+}
+
 func TestCommands(t *testing.T) {
 	s := startNode(t, config.Config{})
 	c := dial(t, s)

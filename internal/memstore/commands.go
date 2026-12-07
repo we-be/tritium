@@ -84,7 +84,11 @@ func (s *Store) setex(b []byte, args []string) []byte {
 	if err != nil || ttl <= 0 {
 		return resp.AppendError(b, "ERR invalid expire time in 'setex' command")
 	}
-	return s.setString(b, args[1], []byte(args[3]), s.now().Add(time.Duration(ttl)*time.Second))
+	exp, ok := s.expiry(ttl, time.Second)
+	if !ok {
+		return resp.AppendError(b, "ERR invalid expire time in 'setex' command")
+	}
+	return s.setString(b, args[1], []byte(args[3]), exp)
 }
 
 func (s *Store) getCmd(b []byte, args []string) []byte {
@@ -144,9 +148,9 @@ func (s *Store) ttl(b []byte, args []string) []byte {
 	case e.exp.IsZero():
 		return resp.AppendInt(b, -1)
 	case strings.EqualFold(args[0], "PTTL"):
-		return resp.AppendInt(b, int64(e.exp.Sub(s.now())/time.Millisecond))
+		return resp.AppendInt(b, untilMs(e.exp, s.now()))
 	default:
-		return resp.AppendInt(b, int64((e.exp.Sub(s.now())+500*time.Millisecond)/time.Second))
+		return resp.AppendInt(b, (untilMs(e.exp, s.now())+500)/1000)
 	}
 }
 
