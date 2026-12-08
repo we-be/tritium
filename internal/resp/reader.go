@@ -80,24 +80,104 @@ func (r *Reader) Peek() error {
 }
 
 // ReadCommand reads a client command: an array of bulk strings.
+//
+// A command is one flat array, so its arguments are read straight into their
+// strings rather than through ReadValue's []any: each is copied once, out of
+// the reader's buffer, and nothing is boxed. What is not a well-formed command
+// is consumed the way ReadValue consumes it and refused the same way, so the
+// two paths accept the same streams and leave them in the same place.
 func (r *Reader) ReadCommand() ([]string, error) {
-	v, err := r.ReadValue()
+	typ, err := r.r.ReadByte()
+	if err != nil {
+		return nil, fmt.Errorf("resp: read type: %w", err)
+	}
+	if typ != Array {
+		r.r.UnreadByte()
+		if _, err := r.ReadValue(); err != nil {
+			return nil, err
+		}
+		return nil, ErrInvalidCommand
+	}
+	n, err := r.readInteger()
 	if err != nil {
 		return nil, err
 	}
-	arr, ok := v.([]any)
-	if !ok {
+	if n < 0 {
+		return nil, ErrInvalidCommand // a null array is not a command
+	}
+	if n > maxArrayLen {
+		return nil, fmt.Errorf("resp: array of %d elements exceeds limit", n)
+	}
+	args := make([]string, 0, min(n, 64)) // grown as elements arrive: the length is the sender's claim
+	bad := false                          // an element was not a bulk string: read the rest, then refuse
+	for range n {
+		t, err := r.r.ReadByte()
+		if err != nil {
+			return nil, fmt.Errorf("resp: read type: %w", err)
+		}
+		if t != BulkString || bad {
+			r.r.UnreadByte()
+			if _, err := r.read(1); err != nil {
+				return nil, err
+			}
+			bad = true
+			continue
+		}
+		arg, ok, err := r.readBulkString()
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			bad = true // a null bulk string is not an argument
+			continue
+		}
+		args = append(args, arg)
+	}
+	if bad {
 		return nil, ErrInvalidCommand
 	}
-	args := make([]string, len(arr))
-	for i, e := range arr {
-		b, ok := e.([]byte)
-		if !ok {
-			return nil, ErrInvalidCommand
-		}
-		args[i] = string(b)
-	}
 	return args, nil
+}
+
+// readBulkString reads a bulk string's length and payload into a string; ok
+// is false for a null bulk string. A payload that fits the reader's buffer is
+// copied once, out of the buffer; a larger one is read the way readBulk reads
+// it.
+func (r *Reader) readBulkString() (s string, ok bool, err error) {
+	n, err := r.readInteger()
+	if err != nil {
+		return "", false, err
+	}
+	if n < 0 {
+		return "", false, nil
+	}
+	if n > maxBulkLen {
+		return "", false, fmt.Errorf("resp: bulk string of %d bytes exceeds limit", n)
+	}
+	size := int(n) + 2
+	if size > r.r.Size() {
+		buf, err := r.readN(size)
+		if err != nil {
+			return "", false, err
+		}
+		return bulkPayload(buf)
+	}
+	buf, err := r.r.Peek(size) // valid until the next read: copied out before Discard
+	if err != nil {
+		return "", false, err
+	}
+	s, ok, err = bulkPayload(buf)
+	r.r.Discard(size) // Peek buffered all of it, so this cannot fail
+	return s, ok, err
+}
+
+// bulkPayload copies a bulk string's payload out of buf, its bytes and CRLF.
+func bulkPayload(buf []byte) (string, bool, error) {
+	n := len(buf) - 2
+	if buf[n] != '\r' || buf[n+1] != '\n' {
+		return "", false, errors.New("resp: invalid bulk string terminator")
+	}
+	return string(buf[:n]), true, nil
 }
 
 // ReadOK expects a "+OK" reply.
@@ -141,20 +221,27 @@ func (r *Reader) ReadInt() (int64, error) {
 	return n, nil
 }
 
+// readLine reads one line without its CRLF. A line that arrives whole in
+// the reader's buffer — almost every one — is returned in place, so it is
+// valid only until the next read: every caller copies or parses it first.
 func (r *Reader) readLine() ([]byte, error) {
-	var line []byte
-	for {
-		frag, err := r.r.ReadSlice('\n')
-		if len(line)+len(frag) > maxLineLen+2 { // +2: the CRLF is not the line
-			return nil, fmt.Errorf("resp: line longer than %d bytes", maxLineLen)
+	line, err := r.r.ReadSlice('\n')
+	if errors.Is(err, bufio.ErrBufferFull) {
+		line = append([]byte(nil), line...) // the next ReadSlice reuses the buffer
+		for errors.Is(err, bufio.ErrBufferFull) {
+			var frag []byte
+			frag, err = r.r.ReadSlice('\n')
+			if len(line)+len(frag) > maxLineLen+2 { // +2: the CRLF is not the line
+				return nil, fmt.Errorf("resp: line longer than %d bytes", maxLineLen)
+			}
+			line = append(line, frag...)
 		}
-		line = append(line, frag...)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, bufio.ErrBufferFull) {
-			return nil, err
-		}
+	}
+	if len(line) > maxLineLen+2 {
+		return nil, fmt.Errorf("resp: line longer than %d bytes", maxLineLen)
+	}
+	if err != nil {
+		return nil, err
 	}
 	if len(line) < 2 || line[len(line)-2] != '\r' {
 		return nil, errors.New("resp: invalid line ending")
@@ -172,7 +259,24 @@ func (r *Reader) readInteger() (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return strconv.ParseInt(string(line), 10, 64)
+	return parseInt(line)
+}
+
+// parseInt is strconv.ParseInt(string(b), 10, 64) without the copy for what
+// nearly every length header is: up to 18 plain digits, which cannot overflow.
+// Anything else — a sign, more digits, a stray byte — goes to ParseInt.
+func parseInt(b []byte) (int64, error) {
+	if len(b) == 0 || len(b) > 18 {
+		return strconv.ParseInt(string(b), 10, 64)
+	}
+	var n int64
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return strconv.ParseInt(string(b), 10, 64)
+		}
+		n = n*10 + int64(c-'0')
+	}
+	return n, nil
 }
 
 func (r *Reader) readBulk() ([]byte, error) {
