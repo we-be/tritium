@@ -112,6 +112,11 @@ Dates are tag dates. `gh release list --repo we-be/tritium` is the authoritative
   formatting in `WITHSCORES` (#11), hex and out-of-range scores, SCAN TYPE/COUNT,
   SELECT, HELLO and `CLIENT SETNAME ""`, and EXPIRE's combined options (#13). A peer
   older than this refuses a replicated `EXPIRE` with two options until it rolls. Roll it.
+- **v0.18.13** (2026-12-08) — **Commands are read in a third of the time.** `ReadCommand`
+  parses a command straight into its strings instead of through the general reply
+  decoder: a 5-argument `SET` costs 6 allocations and 96 B instead of 24 and 408, and
+  reading 100 takes 21 µs instead of 58 (#14). It accepts and refuses exactly what the old
+  path did — the old parser is the tests' reference. No wire change; rolling is optional.
 
 ## v0.17.x — ownership weights and forwarding (2026-09-08)
 
