@@ -117,6 +117,11 @@ Dates are tag dates. `gh release list --repo we-be/tritium` is the authoritative
   decoder: a 5-argument `SET` costs 6 allocations and 96 B instead of 24 and 408, and
   reading 100 takes 21 µs instead of 58 (#14). It accepts and refuses exactly what the old
   path did — the old parser is the tests' reference. No wire change; rolling is optional.
+- **v0.18.14** (2026-12-09) — **The memory limit holds when a write evicts its own key.**
+  A `SET` overwriting the soonest-expiring key, or a `ZADD` to that set, could evict the
+  key to make room and then charge the whole new entry, answering `+OK` with the store
+  over `STORE_MAX_MEMORY` (#18). Such a write now answers OOM when it does not fit. No
+  wire change.
 
 ## v0.17.x — ownership weights and forwarding (2026-09-08)
 
