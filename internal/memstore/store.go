@@ -219,7 +219,7 @@ func untilMs(exp, now time.Time) int64 {
 
 func (s *Store) setString(b []byte, k string, v []byte, exp time.Time) []byte {
 	e := &entry{val: v, exp: exp, size: keyOverhead + int64(len(k)+len(v))}
-	if !s.room(e.size - s.sizeOf(k)) {
+	if !s.room(k, e.size-s.sizeOf(k), e.size) {
 		return errOOM(b)
 	}
 	s.put(k, e)

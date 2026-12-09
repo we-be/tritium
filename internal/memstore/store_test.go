@@ -96,6 +96,31 @@ func TestMaxMemoryEvictsSoonestExpiring(t *testing.T) {
 	}
 }
 
+// TestMaxMemoryOverwriteOfSoonestExpiring: when the key being written is the one making
+// room evicts, the whole new entry is charged; a write that still does not fit is refused (#18).
+func TestMaxMemoryOverwriteOfSoonestExpiring(t *testing.T) {
+	s := New(Options{MaxMemory: 2000})
+	defer s.Close()
+	do(t, s, "SET", "k", strings.Repeat("a", 500), "EX", "10") // 701, the only key with an expiry
+	do(t, s, "SET", "p", strings.Repeat("b", 1000))            // 1201, no expiry: 1902 used
+	if v := do(t, s, "SET", "k", strings.Repeat("c", 650), "EX", "10"); !isErr(v) || s.used > s.max {
+		t.Errorf("SET answered %v, used %d of %d: k (851) and p (1201) do not fit", v, s.used, s.max)
+	}
+	if v := do(t, s, "SET", "k", strings.Repeat("c", 590), "EX", "10"); v != "OK" || s.used > s.max {
+		t.Fatalf("SET that fits answered %v, used %d of %d", v, s.used, s.max)
+	}
+
+	z := New(Options{MaxMemory: 2000})
+	defer z.Close()
+	do(t, z, "ZADD", "z", "1", strings.Repeat("a", 100)) // 349
+	do(t, z, "EXPIRE", "z", "10")
+	do(t, z, "SET", "p", strings.Repeat("b", 1000)) // 1201: 1550 used
+	// a new member costs 548 over the set; evicting the set leaves both members (897) to charge
+	if v := do(t, z, "ZADD", "z", "1", strings.Repeat("a", 100), "2", strings.Repeat("b", 500)); !isErr(v) || z.used > z.max {
+		t.Fatalf("ZADD answered %v, used %d of %d", v, z.used, z.max)
+	}
+}
+
 // TestPipeBatchDoesNotDeadlock: a pipelined batch larger than any buffer is written whole before a reply is read.
 func TestPipeBatchDoesNotDeadlock(t *testing.T) {
 	s := New(Options{})
@@ -421,3 +446,5 @@ func TestZAddRefusesNaN(t *testing.T) {
 		t.Errorf("ZADD with infinite scores: %v", v)
 	}
 }
+
+func isErr(v any) bool { _, ok := v.(error); return ok }

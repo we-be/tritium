@@ -26,23 +26,25 @@ func (s *Store) zadd(b []byte, args []string) []byte {
 		return wrongType(b)
 	}
 	scores := make([]float64, 0, (len(args)-2)/2)
-	var need int64
+	need, fresh := int64(0), keyOverhead+int64(len(k)) // fresh: the set created anew
 	for i := 2; i < len(args); i += 2 {
 		score, err := ParseScore(args[i])
 		if err != nil {
 			return resp.AppendError(b, "ERR value is not a valid float")
 		}
 		scores = append(scores, score)
-		if e == nil {
-			need += memberOverhead + int64(len(args[i+1]))
-		} else if _, ok := e.zset[args[i+1]]; !ok {
-			need += memberOverhead + int64(len(args[i+1]))
+		grow := memberOverhead + int64(len(args[i+1]))
+		fresh += grow
+		if e != nil {
+			if _, ok := e.zset[args[i+1]]; !ok {
+				need += grow
+			}
 		}
 	}
 	if e == nil {
-		need += keyOverhead + int64(len(k))
+		need = fresh
 	}
-	if !s.room(need) {
+	if !s.room(k, need, fresh) {
 		return errOOM(b)
 	}
 	if e = s.kv[k]; e == nil { // room may have evicted it

@@ -64,7 +64,10 @@ func (s *Store) sweep(limit int) {
 
 // room makes need more bytes fit under the limit by evicting the keys that
 // would expire soonest; false when only keys without an expiry are left.
-func (s *Store) room(need int64) bool {
+// need is what writing k costs as the store stands, fresh what it costs once
+// k is gone: the key being written may be the soonest to expire, and evicting
+// it frees its old size but leaves the whole new entry to charge (#18).
+func (s *Store) room(k string, need, fresh int64) bool {
 	for s.max > 0 && s.used+need > s.max {
 		if len(s.exp) == 0 {
 			return false
@@ -72,6 +75,9 @@ func (s *Store) room(need int64) bool {
 		it := heap.Pop(&s.exp).(item)
 		if e := s.kv[it.key]; e != nil && e.gen == it.gen {
 			s.remove(it.key, e)
+			if it.key == k {
+				need = fresh
+			}
 		}
 	}
 	return true
