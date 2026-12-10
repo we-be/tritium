@@ -173,7 +173,8 @@ func (s *Store) flush(b []byte, args []string) []byte {
 	for k := range s.tomb {
 		s.untomb(k)
 	}
-	s.exp = s.exp[:0]
+	clear(s.exp)
+	s.exp, s.expLive = s.exp[:0], 0
 	return resp.AppendSimpleString(b, "OK")
 }
 

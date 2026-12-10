@@ -3,6 +3,7 @@ package memstore
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"strconv"
 	"strings"
 	"testing"
@@ -73,6 +74,68 @@ func TestExpiryReturnsMemory(t *testing.T) {
 	s.mu.Unlock()
 	if s.used != 0 || len(s.kv) != 0 || do(t, s, "DBSIZE") != int64(0) || do(t, s, "GET", "a") != nil {
 		t.Fatalf("after expiry: used %d, %d keys", s.used, len(s.kv))
+	}
+}
+
+// TestRewrittenTTLLeavesNoStaleItems: a key rewritten with a TTL does not
+// leave one heap item per rewrite behind (#19); 20,000 rewrites held 20,000.
+func TestRewrittenTTLLeavesNoStaleItems(t *testing.T) {
+	s := New(Options{})
+	defer s.Close()
+	for range 20000 {
+		do(t, s, "SET", "k", "v", "EX", "600")
+	}
+	if n := len(s.exp); n > 2*1+64+1 {
+		t.Fatalf("one key rewritten 20,000 times holds %d heap items", n)
+	}
+}
+
+// TestCompactedExpiryStillExpires: random writes, TTL drops and deletes over
+// keys whose heap is compacted many times; every key still expires exactly
+// when its last write said, and the heap stays bounded by its live items.
+func TestCompactedExpiryStillExpires(t *testing.T) {
+	s := New(Options{})
+	defer s.Close()
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	r := rand.New(rand.NewPCG(19, 19))
+	ttl := map[string]int{} // the TTL of each key's last write in seconds, 0 for none
+	for range 50000 {
+		k := "k:" + strconv.Itoa(r.IntN(300))
+		switch n := r.IntN(10); {
+		case n < 7:
+			ttl[k] = 1 + r.IntN(100)
+			do(t, s, "SET", k, "v", "EX", strconv.Itoa(ttl[k]))
+		case n < 9:
+			ttl[k] = 0
+			do(t, s, "SET", k, "v")
+		default:
+			delete(ttl, k)
+			do(t, s, "DEL", k)
+		}
+		if len(s.exp) > 2*s.expLive+64 {
+			t.Fatalf("heap of %d items, past twice the %d live at its last compaction", len(s.exp), s.expLive)
+		}
+	}
+	for i := range s.exp {
+		if l, r := 2*i+1, 2*i+2; l < len(s.exp) && s.exp[l].at < s.exp[i].at || r < len(s.exp) && s.exp[r].at < s.exp[i].at {
+			t.Fatalf("heap out of order at %d", i)
+		}
+	}
+	for sec := 1; sec <= 101; sec++ {
+		now = now.Add(time.Second)
+		s.mu.Lock()
+		s.sweep(math.MaxInt)
+		s.mu.Unlock()
+		for k, d := range ttl {
+			_, kept := s.kv[k]
+			if want := d == 0 || d > sec; kept != want {
+				t.Fatalf("%s with EX %d, %d s on: kept %v", k, d, sec, kept)
+			}
+		}
+	}
+	if len(s.exp) != 0 {
+		t.Fatalf("%d heap items left once every TTL has passed", len(s.exp))
 	}
 }
 

@@ -35,7 +35,29 @@ func (s *Store) setExpiry(k string, e *entry, exp time.Time) {
 			at = exp.UnixNano()
 		}
 		heap.Push(&s.exp, item{at: at, key: k, gen: e.gen})
+		if len(s.exp) > 2*s.expLive+64 {
+			s.compactExpiry()
+		}
 	}
+}
+
+// compactExpiry drops the stale items from the heap. A key rewritten with a
+// TTL leaves its earlier item behind until that item's own time comes, so a
+// key rewritten often held one item per rewrite for as long as its TTL (#19).
+// Run when the heap has doubled since the last compaction, its cost is
+// amortized to a constant per write, and stale items are at most about as
+// many as live ones.
+func (s *Store) compactExpiry() {
+	live := s.exp[:0]
+	for _, it := range s.exp {
+		if e := s.kv[it.key]; e != nil && e.gen == it.gen {
+			live = append(live, it)
+		}
+	}
+	clear(s.exp[len(live):]) // the dropped items' keys can be collected
+	s.exp = live
+	s.expLive = len(live)
+	heap.Init(&s.exp)
 }
 
 // nanoEnd is the last moment UnixNano can name.

@@ -158,3 +158,42 @@ func (r *sliceReader) Read(p []byte) (int, error) {
 	r.b = r.b[n:]
 	return n, nil
 }
+
+// BenchmarkSetTTLCycle rewrites 100,000 keys that already have a TTL, in turn:
+// the expiry heap is large, and every write leaves a stale item behind (#19).
+func BenchmarkSetTTLCycle(b *testing.B) {
+	s := New(Options{})
+	defer s.Close()
+	const n = 100000
+	keys := make([]string, n)
+	for i := range keys {
+		keys[i] = "bench:" + strconv.Itoa(i)
+		s.exec(nil, []string{"SET", keys[i], "v", "EX", "600"})
+	}
+	args := []string{"SET", "", "0123456789abcdef", "EX", "600"}
+	var out []byte
+	i := 0
+	for b.Loop() {
+		args[1] = keys[i%n]
+		out = s.exec(out[:0], args)
+		i++
+	}
+}
+
+// BenchmarkSetTTLCreate creates 100,000 keys with a TTL in an empty store.
+func BenchmarkSetTTLCreate(b *testing.B) {
+	const n = 100000
+	keys := make([]string, n)
+	for i := range keys {
+		keys[i] = "bench:" + strconv.Itoa(i)
+	}
+	args := []string{"SET", "", "v", "EX", "600"}
+	for b.Loop() {
+		s := New(Options{})
+		for _, k := range keys {
+			args[1] = k
+			s.exec(nil, args)
+		}
+		s.Close()
+	}
+}

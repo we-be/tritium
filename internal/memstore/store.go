@@ -43,6 +43,7 @@ type Store struct {
 	bucket  [buckets]map[string]struct{}
 	seed    maphash.Seed
 	exp     expiries // soonest first; an item whose gen no longer matches its key is stale
+	expLive int      // items left by the last compactExpiry: the heap is compacted again past twice that
 	gen     uint64
 	used    int64
 	max     int64
