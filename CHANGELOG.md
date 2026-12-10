@@ -122,6 +122,11 @@ Dates are tag dates. `gh release list --repo we-be/tritium` is the authoritative
   key to make room and then charge the whole new entry, answering `+OK` with the store
   over `STORE_MAX_MEMORY` (#18). Such a write now answers OOM when it does not fit. No
   wire change.
+- **v0.18.15** (2026-12-10) — **A rewritten TTL key no longer piles up heap items.** Each
+  write with a TTL left the key's earlier expiry item in the heap until its time came, so
+  a key rewritten once a second with a day's TTL held 86,400 items, uncounted by
+  `STORE_MAX_MEMORY` (#19). The heap is compacted once it doubles; a TTL rewrite is also
+  5-20% faster and allocates half the bytes. No wire change.
 
 ## v0.17.x — ownership weights and forwarding (2026-09-08)
 
