@@ -131,7 +131,9 @@ Dates are tag dates. `gh release list --repo we-be/tritium` is the authoritative
   A `STAMPED` SET the embedded store refused (OOM, NX on a key that exists, a bad option)
   still marked the key's old value with the write's stamp, so when a full replica was
   held and repaired, the replay of that same write read as superseded and the replica
-  kept the old value for good. Only a write that lands takes its stamp now. No wire change.
+  kept the old value for good. Only a write that lands takes its stamp now. Also: a node's
+  `Stop` (a reload, a shutdown) could wait forever on a connection accepted while it ran,
+  such as a peer's pooled one; it now closes it. No wire change.
 
 ## v0.17.x — ownership weights and forwarding (2026-09-08)
 
