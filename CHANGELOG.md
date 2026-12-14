@@ -127,6 +127,11 @@ Dates are tag dates. `gh release list --repo we-be/tritium` is the authoritative
   a key rewritten once a second with a day's TTL held 86,400 items, uncounted by
   `STORE_MAX_MEMORY` (#19). The heap is compacted once it doubles; a TTL rewrite is also
   5-20% faster and allocates half the bytes. No wire change.
+- **v0.18.16** (2026-12-14) — **A refused stamped write no longer blocks its own replay.**
+  A `STAMPED` SET the embedded store refused (OOM, NX on a key that exists, a bad option)
+  still marked the key's old value with the write's stamp, so when a full replica was
+  held and repaired, the replay of that same write read as superseded and the replica
+  kept the old value for good. Only a write that lands takes its stamp now. No wire change.
 
 ## v0.17.x — ownership weights and forwarding (2026-09-08)
 
