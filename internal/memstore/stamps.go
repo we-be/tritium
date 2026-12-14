@@ -42,6 +42,12 @@ func (s *Store) stamped(b []byte, args []string) []byte {
 			return resp.AppendSimpleString(b, "OK") // an older write, already superseded here
 		}
 		out := s.run(b, inner)
+		// Only a write that landed takes its stamp: one refused (OOM, NX/XX,
+		// a bad option) must not mark the old value as that write, or its
+		// replay would read as superseded and never land.
+		if out[len(b)] != '+' {
+			return out
+		}
 		if e := s.kv[inner[1]]; e != nil && e.zset == nil {
 			e.stamp = n
 			s.untomb(inner[1])

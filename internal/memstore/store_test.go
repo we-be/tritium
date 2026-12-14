@@ -270,6 +270,35 @@ func TestStampedWritesSettle(t *testing.T) {
 	}
 }
 
+// TestRefusedStampedWriteKeepsTheStamp: a stamped SET the store refuses
+// (OOM, NX on a key that exists, a syntax error) leaves the key's stamp as it
+// was. Stamping the old value with the refused write's stamp made the repair's
+// replay of that same write read as already superseded, so a full replica
+// kept its old value for good once it had room again.
+func TestRefusedStampedWriteKeepsTheStamp(t *testing.T) {
+	s := New(Options{MaxMemory: 1000})
+	defer s.Close()
+	do(t, s, "STAMPED", "10", "SET", "k", "old")
+	do(t, s, "SET", "p", strings.Repeat("b", 500)) // no expiry: nothing to evict
+	if v := do(t, s, "STAMPED", "20", "SET", "k", strings.Repeat("n", 400)); !isErr(v) {
+		t.Fatalf("SET past the limit answered %v", v)
+	}
+	if v := do(t, s, "STAMPOF", "k"); v != int64(10) {
+		t.Fatalf("refused write left stamp %v, want 10", v)
+	}
+	do(t, s, "DEL", "p")
+	do(t, s, "STAMPED", "20", "SET", "k", strings.Repeat("n", 400)) // the repair's replay
+	if v := do(t, s, "GET", "k"); v == nil || string(v.([]byte)) != strings.Repeat("n", 400) {
+		t.Fatalf("the replay once there is room did not land: %q", v)
+	}
+	for _, w := range [][]string{{"SET", "k", "nx", "NX"}, {"SET", "k", "bad", "BOGUS"}, {"SETEX", "k", "0", "bad"}} {
+		do(t, s, append([]string{"STAMPED", "30"}, w...)...)
+		if v := do(t, s, "STAMPOF", "k"); v != int64(20) {
+			t.Fatalf("%v, not applied, left stamp %v, want 20", w, v)
+		}
+	}
+}
+
 // TestScanPageIsBounded: COUNT is a hint up to a limit, never the whole keyspace.
 func TestScanPageIsBounded(t *testing.T) {
 	s := New(Options{})
