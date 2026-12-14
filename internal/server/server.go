@@ -92,6 +92,7 @@ type Server struct {
 	guesses   guesses   // refused AUTHs by client address
 	connMu    sync.Mutex
 	conns     map[net.Conn]struct{} // accepted connections still being served: Stop closes them and waits, so no handler outlives the node
+	connsDone bool                  // set by Stop under connMu: a connection accepted after it is closed, not served
 	sessMu    sync.Mutex
 	sessions  map[int64]*session // every connection being served, links included, for CLIENT LIST
 	connWG    sync.WaitGroup
@@ -192,6 +193,10 @@ func (s *Server) Serve(ln net.Listener) error {
 	return s.startMetrics()
 }
 
+// afterAccept runs between an accept and the connection's registration;
+// tests hold it to land a Stop in between.
+var afterAccept = func() {}
+
 func (s *Server) acceptLoop() {
 	for {
 		c, err := s.listener.Accept()
@@ -208,7 +213,13 @@ func (s *Server) acceptLoop() {
 			c.Close()
 			continue
 		}
+		afterAccept()
 		s.connMu.Lock()
+		if s.connsDone { // Stop has closed every connection it knew: one it never saw would keep it waiting
+			s.connMu.Unlock()
+			c.Close()
+			return
+		}
 		if s.conns == nil {
 			s.conns = map[net.Conn]struct{}{}
 		}
@@ -446,6 +457,7 @@ func (s *Server) Stop() error {
 			s.metrics.Close() // closes the scrape listener and any connection on it
 		}
 		s.connMu.Lock()
+		s.connsDone = true
 		for c := range s.conns {
 			c.Close()
 		}

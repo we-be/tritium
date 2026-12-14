@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -871,4 +872,34 @@ func TestSetExpiryOptions(t *testing.T) {
 	}
 	c.want("OK", "SET", "setopt:d", "v", "NX", "NX")
 	c.wantErr("ERR invalid expire time", "SET", "setopt:e", "v", "EX", "0")
+}
+
+// TestStopClosesAConnectionAcceptedMeanwhile: a connection accepted while
+// Stop runs, registered only after Stop closed every one it knew, was served
+// on and Stop waited for its handler for as long as the client kept it open:
+// a peer's pooled connection, forever (seen as a 10-minute hang of
+// TestRestartAfterEvictionIsOverwritten's cleanup).
+func TestStopClosesAConnectionAcceptedMeanwhile(t *testing.T) {
+	accepted, release := make(chan struct{}), make(chan struct{})
+	var first sync.Once
+	afterAccept = func() { first.Do(func() { close(accepted); <-release }) } // set before the accept loop starts
+	s := startNode(t, config.Config{})
+	t.Cleanup(func() { afterAccept = func() {} }) // runs after the Stop below has returned, the accept loop gone
+	c, err := net.Dial("tcp", s.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	<-accepted
+	stopped := make(chan struct{})
+	go func() { s.Stop(); close(stopped) }()
+	time.Sleep(50 * time.Millisecond) // Stop has closed what it knew and waits on the accept loop
+	close(release)
+	select {
+	case <-stopped:
+	case <-time.After(3 * time.Second):
+		c.Close() // lets the handler, and so Stop and the cleanup, finish
+		<-stopped
+		t.Fatal("Stop waited on a connection accepted while it ran")
+	}
 }
