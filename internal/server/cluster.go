@@ -42,6 +42,7 @@ type cluster struct {
 	seeds     []string             // configured peers, dialed until they answer and again whenever they drop out
 	failed    map[string]bool      // seeds whose last attempt failed, so a retry is logged once, not every tick
 	gone      map[string]time.Time // Started of every peer forgotten after an outage, so its restart still reads as one
+	met       map[string]bool      // peers attached at least once in this incarnation, by address
 	tick      time.Time            // when the health check last ran; a long gap means this node was the one away
 	done      chan struct{}
 	wg        sync.WaitGroup // the loops; stop waits for them so nothing gossips after Stop returns
@@ -73,6 +74,7 @@ func newCluster(s *Server, addr, storeAddr string, seeds []string) *cluster {
 		local:  local,
 		seeds:  seeds,
 		gone:   map[string]time.Time{},
+		met:    map[string]bool{},
 		tick:   time.Now(),
 		failed: map[string]bool{},
 		done:   make(chan struct{}),
@@ -328,6 +330,14 @@ func (c *cluster) merge(remote map[string]storage.NodeInfo) {
 // fresh incarnation that missed whatever we wrote while it was away. Without
 // it the peer keeps what it holds and only has its gaps filled — it may be
 // the survivor and we the one that just started.
+//
+// Except when we are plainly that one: in front of a store that keeps no
+// stamps, meeting a peer for the first time since we started (or came back
+// from a stall), and the peer started before us. It was up while we were
+// away, so what we hold is the stale copy — it is about to overwrite us —
+// and a key it lacks may be one it deleted meanwhile, which a fill would
+// bring back to the whole fleet. A store with stamps needs no such care:
+// its tombstones refuse the older copy.
 func (c *cluster) attach(n storage.NodeInfo, overwrite bool) {
 	if n.StoreAddr == c.local.StoreAddr && !private(c.local.StoreAddr) {
 		return // sharing our store; replicating to it would be a self-write
@@ -341,8 +351,17 @@ func (c *cluster) attach(n storage.NodeInfo, overwrite bool) {
 		slog.Warn("cluster: attach replica failed", "peer", n.ID, "err", err)
 		return
 	}
+	_, stamps := c.server.store.Stamps()
+	c.mu.Lock()
+	stale := !overwrite && !stamps && !c.met[n.Addr] && !n.Started.IsZero() && n.Started.Before(c.local.Started)
+	c.met[n.Addr] = true
+	c.mu.Unlock()
 	slog.Info("cluster: peer attached", "peer", n.ID, "store", n.StoreAddr)
 	c.events.emit("attach", n.Addr, 0, 0)
+	if stale {
+		slog.Info("cluster: not filling a peer that outlived us; it overwrites our copy", "peer", n.ID)
+		return
+	}
 	go func() {
 		start := time.Now()
 		copied, err := c.server.store.Sync(n.Addr, overwrite)
@@ -394,6 +413,7 @@ func (c *cluster) checkHealth() {
 		slog.Warn("cluster: stalled, rejoining as a new incarnation", "for", gap.Round(time.Second))
 		c.events.emit("stall", "", 0, gap)
 		c.local.Started = now
+		c.met = map[string]bool{}
 		for id, n := range c.nodes {
 			if id != c.local.ID {
 				detach = append(detach, *n)

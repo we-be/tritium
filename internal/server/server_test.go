@@ -740,6 +740,54 @@ func TestRestartAfterEvictionIsOverwritten(t *testing.T) {
 	c.want("new", "GET", "evict:k")
 }
 
+// A reload — the fleet's `systemctl reload`, which restarts the node and
+// keeps its store — is back before its peer reads it as down, on a store
+// that still holds what it had. What the peer changed meanwhile wins: an
+// overwrite, a delete and a new key all reach the reloaded node, and its
+// stale copy never travels back.
+func TestReloadOnTheKeptStore(t *testing.T) {
+	hurry(t)
+	seed := startNode(t, config.Config{})
+	peer := startNode(t, config.Config{JoinAddr: seed.Addr()})
+	if seed.cluster.local.StoreAddr == peer.cluster.local.StoreAddr {
+		t.Skip("a shared store cannot diverge")
+	}
+	peerAddr, peerStore := peer.Addr(), peer.cluster.local.StoreAddr
+	c := dial(t, seed)
+	c.want("OK", "SET", "reload:k", "old", "EX", "60")
+	c.want("OK", "SET", "reload:gone", "x", "EX", "60")
+	waitFor(t, "the writes to replicate", func() bool {
+		n, _ := dial(t, peer).do("EXISTS", "reload:k", "reload:gone")
+		return n == int64(2)
+	})
+	peer.Stop()
+	c.want("OK", "SET", "reload:k", "new", "EX", "60")
+	c.want(int64(1), "DEL", "reload:gone")
+	c.want("OK", "SET", "reload:added", "y", "EX", "60")
+
+	back, err := New(config.Config{StoreAddr: peerStore, ListenAddr: peerAddr, PoolSize: 2, JoinAddr: seed.Addr(), PeerPassword: testPeerPW})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := back.Start(peerAddr); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { back.Stop() })
+	if err := back.Join(seed.Addr()); err != nil {
+		t.Fatal(err)
+	}
+	bc := dial(t, back)
+	waitFor(t, "the reloaded node to catch up", func() bool {
+		v, _ := bc.do("GET", "reload:k")
+		b, _ := v.([]byte)
+		n, _ := bc.do("EXISTS", "reload:gone", "reload:added")
+		return string(b) == "new" && n == int64(1)
+	})
+	bc.want(int64(0), "EXISTS", "reload:gone")
+	c.want("new", "GET", "reload:k")
+	c.want(int64(0), "EXISTS", "reload:gone")
+}
+
 // A node that notices it was away — its own clock did not tick for longer
 // than peers wait before writing a node off — comes back as a fresh
 // incarnation: peers re-attach and overwrite what it holds.
