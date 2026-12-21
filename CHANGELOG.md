@@ -134,6 +134,13 @@ Dates are tag dates. `gh release list --repo we-be/tritium` is the authoritative
   kept the old value for good. Only a write that lands takes its stamp now. Also: a node's
   `Stop` (a reload, a shutdown) could wait forever on a connection accepted while it ran,
   such as a peer's pooled one; it now closes it. No wire change.
+- **v0.18.17** (2026-12-21) — **A delete made during a reload stays deleted.** A node that
+  restarts on the store it kept (an external store, as on a reload) met its peers as a
+  newcomer and filled their gaps from its own copy, so a key a peer deleted while it was
+  away was written back to that peer and from there to every node. Such a node now leaves
+  a peer that started before it alone the first time it meets it, and that peer
+  overwrites it as before. The embedded store was not affected: its tombstones refuse the
+  older copy. No wire change.
 
 ## v0.17.x — ownership weights and forwarding (2026-09-08)
 
