@@ -3,6 +3,7 @@ package memstore
 import (
 	"container/heap"
 	"math"
+	"runtime"
 	"time"
 
 	"github.com/we-be/tritium/internal/resp"
@@ -19,10 +20,27 @@ func (s *Store) sweeper() {
 		case <-s.stop:
 			return
 		case <-t.C:
-			s.mu.Lock()
-			s.sweep(math.MaxInt)
-			s.mu.Unlock()
+			s.sweepAll()
 		}
+	}
+}
+
+// sweepBatch is how many heap items the sweeper takes in one hold of the
+// lock: enough to be cheap per key, few enough that a client waiting out a
+// mass expiry waits for a batch and not for all of it.
+const sweepBatch = 1024
+
+// sweepAll is the sweeper's pass: every expired key, a batch at a time with
+// the lock let go in between, so 100,000 keys expiring in the same second do
+// not hold every client up until the last is gone (#21). Then the tombstones.
+func (s *Store) sweepAll() {
+	for more := true; more; {
+		s.mu.Lock()
+		if more = s.sweep(sweepBatch); !more {
+			s.sweepTombs()
+		}
+		s.mu.Unlock()
+		runtime.Gosched()
 	}
 }
 
@@ -63,23 +81,28 @@ func (s *Store) compactExpiry() {
 // nanoEnd is the last moment UnixNano can name.
 var nanoEnd = time.Unix(0, math.MaxInt64)
 
-// sweep removes up to limit expired keys, soonest first, and tombstones
-// past their time.
-func (s *Store) sweep(limit int) {
+// sweep takes up to limit due items off the heap, soonest first, and removes
+// the keys they still speak for; it reports whether it stopped at the limit.
+func (s *Store) sweep(limit int) bool {
 	now := s.now().UnixNano()
-	for limit > 0 && len(s.exp) > 0 && s.exp[0].at <= now {
+	for ; len(s.exp) > 0 && s.exp[0].at <= now; limit-- {
+		if limit == 0 {
+			return true
+		}
 		it := heap.Pop(&s.exp).(item)
 		if e := s.kv[it.key]; e != nil && e.gen == it.gen {
 			s.remove(it.key, e)
-			limit--
 		}
 	}
-	if limit > 1000 { // the full sweep, once a second: tombstones are few and unindexed
-		cutoff := s.now().Add(-tombstoneTTL)
-		for k, t := range s.tomb {
-			if t.at.Before(cutoff) {
-				s.untomb(k)
-			}
+	return false
+}
+
+// sweepTombs drops the tombstones past their time: few and unindexed.
+func (s *Store) sweepTombs() {
+	cutoff := s.now().Add(-tombstoneTTL)
+	for k, t := range s.tomb {
+		if t.at.Before(cutoff) {
+			s.untomb(k)
 		}
 	}
 }
