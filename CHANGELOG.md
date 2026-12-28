@@ -141,6 +141,10 @@ Dates are tag dates. `gh release list --repo we-be/tritium` is the authoritative
   a peer that started before it alone the first time it meets it, and that peer
   overwrites it as before. The embedded store was not affected: its tombstones refuse the
   older copy. No wire change.
+- **v0.18.18** (2026-12-28) — **A mass expiry no longer stalls the store.** The embedded
+  store's once-a-second sweep removed every expired key in one hold of its lock, so
+  300,000 keys expiring together kept every client waiting 108 ms. It now takes 1,024 at
+  a time and lets clients in between: the same wait is under 1 ms (#21). No wire change.
 
 ## v0.17.x — ownership weights and forwarding (2026-09-08)
 
